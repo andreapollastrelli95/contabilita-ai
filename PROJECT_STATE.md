@@ -35,5 +35,6 @@
 - 9 dicembre 2026. Build locale con Webpack e fallback SWC su Windows ARM completata. Build di produzione Vercel completata.
 - `npm test`: 5 casi superati. `npm run test:e2e -- --workers=2`: 10 casi superati su Chromium desktop ed emulazione mobile. Coperti navigazione, PWA offline, allegato sintetico, consenso, profili, autenticazione, grafico, Dare/Avere, esportazioni, schede di consultazione, scadenzario e backup.
 - Produzione HTTP verificata per homepage, manifest, protezione delle API, login e feed Gazzetta Ufficiale. `npm audit --omit=dev --audit-level=moderate` ha riportato 0 vulnerabilità.
-- Ultimo codice distribuito: `80dd9eb`. Il README contiene l’URL effettivo.
+- Ultimo codice distribuito: `8d662a6`. Il README contiene l’URL effettivo.
 - Estensione chiave personale: 6 test unitari superati. Verificati in Chromium locale l’accesso, l’inserimento della chiave, la cifratura, il controllo dei metadati Gemini con la chiave configurata e la rimozione. Il launcher disattiva la riscrittura automatica di AGENTS.md mediante la configurazione Next.js.
+- La chiave inserita dal proprietario è stata migrata nel segreto di produzione. Verificato l’accesso ai metadati del modello da due sessioni indipendenti in produzione e il rifiuto delle richieste anonime. Il deploy funziona con il server locale spento.
