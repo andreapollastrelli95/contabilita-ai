@@ -25,5 +25,12 @@
 - Ampliare simulatori, indicatori, strumenti strutturati, contenuti settoriali e didattici. Le bozze avanzate restano proposte dell’assistente.
 - Aggiungere archiviazione privata sincronizzata e stato di quota distribuito. Il service worker serve il layout pubblico e i soli asset statici.
 - Produzione su https://contabilita-ai.vercel.app. Il collegamento Git automatico è stato rifiutato dal servizio. Concedere all’integrazione l’accesso al repository prima di riprovare il collegamento. Finora il deploy è stato eseguito da uno snapshot dei file Git.
-- Confermato accesso al modello con tutte e tre le credenziali tramite endpoint di metadati. Generazione, retry, failover e quota hanno test simulati. La generazione effettiva non è ancora testata.
+- Confermato accesso al modello con tutte e tre le credenziali attraverso il controllo locale Sistema AI, che usa l’endpoint dei metadati. Generazione, retry, failover e quota hanno test simulati. La generazione effettiva non è ancora testata.
 - Su Windows ARM con il binario SWC bloccato, installare il fallback con `npm install --prefix .vercel/wasm-support --no-save @next/swc-wasm-nodejs@16.5.1`, impostare `NEXT_TEST_WASM_DIR` sul percorso assoluto del pacchetto sotto quella cartella e usare `npx next build --webpack`. Per sviluppo usare `npx next dev --webpack` con la stessa variabile.
+
+## Ultima verifica
+
+- 9 dicembre 2026. Build locale con Webpack e fallback SWC su Windows ARM completata. Build di produzione Vercel completata.
+- `npm test`: 5 casi superati. `npm run test:e2e -- --workers=2`: 10 casi superati su Chromium desktop ed emulazione mobile. Coperti navigazione, PWA offline, allegato sintetico, consenso, profili, autenticazione, grafico, Dare/Avere, esportazioni, schede di consultazione, scadenzario e backup.
+- Produzione HTTP verificata per homepage, manifest, protezione delle API, login e feed Gazzetta Ufficiale. `npm audit --omit=dev --audit-level=moderate` ha riportato 0 vulnerabilità.
+- Ultimo codice distribuito: `43eb8bf`. Il README contiene l’URL effettivo.
