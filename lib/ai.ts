@@ -33,6 +33,7 @@ const keyStatus = (key: string) => checks.get(fingerprint(key)) ?? { state: "Da 
 export function geminiStatus(personal?: string) {
   return {
     model: model(),
+    hosted: process.env.VERCEL === "1",
     hostedDisabled: hostedDisabled(),
     pausedUntil: pausedUntil > Date.now() ? new Date(pausedUntil).toISOString() : null,
     keys: keys().map((key) => key ? keyStatus(key) : { state: "Assente", at: null }),

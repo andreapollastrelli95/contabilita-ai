@@ -17,7 +17,7 @@ type Area = typeof areas[number];
 type Mode = typeof modes[number];
 type Message = { role: "user" | "model"; text: string; mode: Mode; sources?: SourceReference[] };
 type KeyCheck = { state: string; at: string | null };
-type AIStatus = { model: string; hostedDisabled: boolean; pausedUntil: string | null; keys: KeyCheck[]; personal: KeyCheck | null; personalAvailable: boolean };
+type AIStatus = { model: string; hosted: boolean; hostedDisabled: boolean; pausedUntil: string | null; keys: KeyCheck[]; personal: KeyCheck | null; personalAvailable: boolean };
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 type Speech = { start(): void; onresult: ((event: { results: { [key: number]: { [key: number]: { transcript: string } } } }) => void) | null; onerror: (() => void) | null; lang: string };
 const json = { "Content-Type": "application/json" };
@@ -431,6 +431,7 @@ export default function Workspace() {
 
   const settings = <Section title="Impostazioni" description="Gestisci l’accesso, l’aspetto e la connessione dell’assistente.">
     <div className="box stack"><h2>Sistema AI</h2><div className="result-row"><span>Stato</span><strong>{statusText}</strong></div><div className="result-row"><span>Modello</span><strong>{status?.model ?? "—"}</strong></div>
+      {status?.hosted && !status.hostedDisabled && activeKeys?.some((key) => key.state !== "Assente") && <p className="notice">La chiave Gemini è salvata sul server ed è disponibile su tutti i dispositivi con cui accedi a questa app.</p>}
       {!status?.personal && status?.keys.map((key, index) => <div className="result-row" key={index}><span>{["Chiave principale","Riserva 1","Riserva 2"][index]}</span><div><strong>{key.state}</strong>{key.at && <small className="key-date">Ultimo controllo {new Date(key.at).toLocaleString("it-IT")}</small>}</div></div>)}
       {status?.personalAvailable && <>
         <form className="stack" onSubmit={(event) => {event.preventDefault(); void changePersonalKey(event.currentTarget);}}>

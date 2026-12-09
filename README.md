@@ -12,11 +12,11 @@ Assistente personale per studiare contabilità e fiscalità e svolgere attività
 - ✅ Simulatori, controllo Dare/Avere, grafico mensile, checklist, scadenze ed editor di bozze.
 - ✅ Profili, archivio e backup nel browser. Esportazione di dati, bozze e calendario.
 - ✅ Portali ufficiali, prime schede normative, bollettino della Gazzetta Ufficiale e strumenti di formazione.
-- ✅ Impostazione della chiave Gemini personale nella versione locale.
+- ✅ Chiave Gemini persistente su Vercel per l’uso personale. Impostazione della chiave nella versione locale.
 
 ## Funzionalità in sviluppo
 
-- 🟡 Assistente Gemini e analisi documentale. Gemini è disattivato nella versione online.
+- 🟡 Assistente Gemini e analisi documentale.
 - 🟡 Ricerca nelle fonti normative, dashboard di settore e strumenti personalizzati.
 
 ## Funzionalità da sviluppare
