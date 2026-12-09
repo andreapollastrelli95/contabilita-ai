@@ -1,0 +1,16 @@
+node_modules/
+.next/
+out/
+.vercel/
+playwright-report/
+test-results/
+*.tsbuildinfo
+.env*
+!.env.example
+**/*apikey*
+**/*APIKEY*
+**/*api.env*
+*.pem
+*.key
+*.log
+private/
