@@ -13,10 +13,10 @@
 
 ## Implementato
 
-- Homepage responsive con 16 aree, ricerca, profili distinti, opzioni PWA e temi.
+- Homepage responsive con 18 aree, ricerca, profili distinti, opzioni PWA e temi.
 - Provider Gemini con retry limitato, timeout, failover su rifiuto della chiave, pausa su 429 e cache delle sole richieste dimostrative predefinite. Stato chiavi protetto e nessun dato riservato nei log applicativi.
-- Chat con modalità e profili, allegati PDF/JPEG/PNG e lettura locale di TXT, XML, CSV, DOCX e XLSX. Consenso prima dell’invio e mascheramento di identificativi testuali comuni. File massimo 1,5 MB. PDF e immagini richiedono un’eventuale redazione preventiva.
-- 19 simulatori con formule, verifica Dare/Avere, grafico mensile con filtri e categorie per impresa, ente pubblico e famiglia.
+- Chat con modalità e profili, allegati PDF e immagini, estrazione locale di TXT, XML, CSV, DOCX e XLSX. Il nuovo lettore gestisce anche TSV, JSON, XLSM, PPTX, OpenDocument e l’estrazione parziale del contenuto da P7M CMS compatibile. Le note vocali richiedono un browser con MediaRecorder e microfono autorizzato. Consenso e controllo dei dati identificativi prima dell’invio. File massimo 1,5 MB.
+- 20 simulatori con formule, verifica Dare/Avere, dashboard mensile con filtri per impresa, ente pubblico e famiglia, scostamenti dal budget e simulazione del saldo futuro. Le dashboard archiviate sono riapribili.
 - Checklist, note, bozza modificabile, formati Word/Excel/CSV/testo e stampa per PDF, scadenze manuali con ICS, elenco/mesi/settimane, primi contenuti didattici, cataloghi di fonti e settori. Proposte AI strutturate per profili e per collegamenti a formule approvate dall’app.
 - Feed della Gazzetta Ufficiale, schede di consultazione esplicitamente datate sul periodo disponibile e associazione delle schede pertinenti alle domande.
 - Archivio, profili, esportazione, ripristino per unione e cancellazione locale. Il browser conserva i dati di questo dispositivo, senza sincronizzazione o cifratura applicativa. I documenti originali non vengono archiviati.
@@ -35,8 +35,8 @@
 - Il registro `lib/stakeholders.ts` contiene 24 specialisti e 12 interlocutori. La directory, le postazioni, i preferiti, le configurazioni personalizzate e lo storico riutilizzano il compositore esistente. Il suggerimento immediato dei profili si basa su regole locali. Il Tavolo tecnico rapido usa una chiamata, mentre le modalità approfondita e contraddittorio usano fino a tre analisi separate più una sintesi. La sintesi riceve gli estratti delle analisi e nessun originale.
 - Il compositore accetta 8 allegati con un massimo di 1,5 MB per file e una richiesta JSON fino a 4 MB. Il browser estrae testo da documenti Office compatibili. Il server valida firme dei media, richiede conferma per allegati sintetici o anonimizzati e blocca identificativi testuali che rileva. Il modello non esegue file, macro o istruzioni documentali. Per le immagini e i PDF serve una copia già anonimizzata o sintetica.
 - I fascicoli, le consulenze e le scadenze sono associati al profilo attivo. Gli originali dei file salvati sono in IndexedDB e gli elementi dell’archivio in localStorage. L’esportazione ZIP del fascicolo comprende i file presenti in questo browser. Il backup JSON comprende i metadati degli elementi. L’archiviazione al momento è per dispositivo.
-- I blocchi visivi opzionali Gemini sono validati da `lib/visuals.ts`. Un blocco rifiutato rimane testo, senza esecuzione. Le classificazioni normative automatiche e i formati legacy, firmati, audio e video restano da estendere.
-- Prossima operazione di questa fase: completare i test browser con file sintetici, correggere eventuali regressioni e verificare il deploy di produzione.
+- I blocchi visivi opzionali Gemini sono validati da `lib/visuals.ts`. Un blocco rifiutato rimane testo, senza esecuzione. Per P7M il contenuto è estratto in un sottoinsieme CMS con XML o PDF incorporato. La verifica della firma digitale richiede un verificatore dedicato.
+- Da estendere: ricerca normativa ufficiale a data specifica e scadenze di legge verificate, importazione di vecchi formati binari e archivi generici, indicizzazione dei documenti, prove su dispositivi nativi e sincronizzazione protetta tra dispositivi. Prossimo passo: definire lo storage privato e completare la ricerca documentale e normativa con fonti ufficiali.
 
 ## Ultima verifica
 

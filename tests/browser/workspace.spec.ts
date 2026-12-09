@@ -233,13 +233,33 @@ test("estrae l’XML P7M e carica una nota vocale sintetica", async ({ page }) =
   const sample = "<Fattura>Documento sintetico</Fattura>";
   const cms = part(48, id(2), part(160, part(48, part(2, Buffer.from([1])), part(49),
     part(48, id(1), part(160, part(4, Buffer.from(sample)))), part(49))));
-  await page.context().grantPermissions(["microphone"]);
+  await page.addInitScript(() => {
+    // Stub the microphone and encoder boundary. The CI host supplies no reliable audio stream.
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      value: async () => new MediaStream(),
+    });
+    class Recorder {
+      static isTypeSupported(mime: string) { return mime === "audio/webm"; }
+      state = "inactive";
+      ondataavailable?: (event: { data: Blob }) => void;
+      onstop?: () => void;
+      start() { this.state = "recording"; }
+      stop() {
+        this.state = "inactive";
+        const fixture = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x84, 0x42, 0x86, 0x81, 0x01]);
+        this.ondataavailable?.({ data: new Blob([fixture], { type: "audio/webm" }) });
+        this.onstop?.();
+      }
+    }
+    Object.defineProperty(window, "MediaRecorder", { value: Recorder });
+  });
   await page.goto("/");
   await expect(page.locator(".app-shell")).toHaveAttribute("data-ready", "true");
   await page.locator("input[type=file]").first().setInputFiles({ name: "fattura.xml.p7m", mimeType: "application/pkcs7-mime", buffer: cms });
   await expect(page.getByLabel("Anteprima modificabile del testo")).toHaveValue(sample);
   await expect(page.getByText(/La validità della firma va controllata/)).toBeVisible();
   await page.getByRole("button", { name: /Registra nota vocale/ }).click();
+  await expect(page.getByRole("button", { name: "Termina registrazione vocale" })).toBeVisible();
   await page.getByRole("button", { name: "Termina registrazione vocale" }).click();
   await expect(page.locator(".attachment audio")).toBeVisible();
 });

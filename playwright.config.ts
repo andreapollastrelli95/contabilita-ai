@@ -3,7 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "./tests/browser",
   fullyParallel: true,
-  use: { baseURL: "http://localhost:3210", launchOptions: { args: ["--use-fake-device-for-media-stream"] } },
+  use: { baseURL: "http://localhost:3210" },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     { name: "mobile", use: { ...devices["Pixel 7"] } },
