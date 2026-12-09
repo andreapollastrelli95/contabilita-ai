@@ -6,6 +6,8 @@ import { BarChart, Bar, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { euro, formulas, journal, parseNumber, simulate, type JournalLine } from "@/lib/calculations";
 import { csvCell, download, exportOffice } from "@/lib/files";
 import { dateLocal, italianDate, type Entry, type Save } from "@/lib/local";
+import { dashboardDataSchema, type DashboardData } from "@/lib/contracts";
+import { VisualBlock } from "./visuals";
 
 export function Section({ title, children, description }: { title: string; children: ReactNode; description?: string }) {
   return <section className="section"><header className="panel-title"><h1>{title}</h1>{description && <p>{description}</p>}</header>{children}</section>;
@@ -16,7 +18,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 export function Empty({ children }: { children: ReactNode }) { return <p className="empty">{children}</p>; }
 export function Alert({ children }: { children: ReactNode }) { return children ? <p className="alert" role="alert">{children}</p> : null; }
 
-export function Calculators({ initial, save }: { initial: string; save: Save }) {
+export function Calculators({ initial, save, create }: { initial: string; save: Save; create: () => void }) {
   const nameAtStart = Object.hasOwn(formulas, initial) ? initial : "IVA";
   const [name, setName] = useState(nameAtStart);
   const [values, setValues] = useState(() => formulas[nameAtStart].fields.map(([, value]) => value));
@@ -27,6 +29,7 @@ export function Calculators({ initial, save }: { initial: string; save: Save }) 
   try { result = simulate(name, values); } catch (issue) { error = (issue as Error).message; }
   const exportResult = () => download("simulazione.csv", "\uFEFF" + result.map((row) => [csvCell(row.label), csvCell(row.value.replace(".", ","))].join(";")).join("\r\n"), "text/csv;charset=utf-8");
   return <Section title="Simulatori" description="Modifica le ipotesi e verifica i risultati con un calcolo deterministico.">
+    <div className="actions"><button className="secondary" onClick={create}><Plus size={16}/> Crea nuovo simulatore</button></div>
     <div className="tool-grid"><div className="box">
       <Field label="Simulatore"><select value={name} onChange={(event) => {
         setName(event.target.value); setValues(formulas[event.target.value].fields.map(([, value]) => value)); setSaved(false);
@@ -81,36 +84,52 @@ const dashboardLabels = {
   "Ente pubblico": ["Entrate riscosse", "Spese pagate"],
   Famiglia: ["Entrate", "Uscite"],
 } as const;
-type DashboardKind = keyof typeof dashboardLabels;
-type Period = { date: string; income: string; cost: string };
+type DashboardKind = DashboardData["kind"];
+type Period = DashboardData["rows"][number];
 
-export function Dashboard({ save, initial }: { save: Save; initial: DashboardKind }) {
-  const [kind, setKind] = useState(initial);
-  const [rows, setRows] = useState<Period[]>([]);
+export function Dashboard({ save, initial, draft }: { save: Save; initial: DashboardKind; draft: DashboardData | null }) {
+  const [kind, setKind] = useState(draft?.kind ?? initial);
+  const [rows, setRows] = useState<Period[]>(draft?.rows ?? []);
   const [year, setYear] = useState("");
   const [error, setError] = useState("");
+  const [chart, setChart] = useState("Confronto mensile");
+  const [forecast, setForecast] = useState("3");
   const filtered = rows.filter((row) => row.date.startsWith(year));
   const labels = dashboardLabels[kind];
   const values = filtered.map((row) => ({ period: row.date, [labels[0]]: Number(row.income), [labels[1]]: Number(row.cost) }));
   const totals = (field: "income" | "cost") => filtered.reduce((sum, record) => sum.plus(parseNumber(record[field])), parseNumber("0"));
+  const budgetRows = filtered.filter((row) => row.budget !== undefined);
+  const variance = budgetRows.reduce((total, row) => total.plus(parseNumber(row.cost).minus(row.budget!)), parseNumber("0"));
+  const nets = filtered.map((row) => ({ label: row.date, value: Number(parseNumber(row.income).minus(row.cost).toFixed(2)) }));
+  const expenses = filtered.filter((row) => Number(row.cost) > 0).map((row) => ({ label: row.date, value: Number(row.cost) }));
+  const horizon = Number(forecast);
+  const forecastValid = /^\d{1,2}$/.test(forecast) && horizon >= 1 && horizon <= 36;
   function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const date = String(data.get("period"));
     try {
-      const row = { date, income: parseNumber(String(data.get("income"))).toFixed(2), cost: parseNumber(String(data.get("cost"))).toFixed(2) };
-      setRows([...rows.filter((old) => old.date !== date), row].sort((a, b) => a.date.localeCompare(b.date))); setError("");
+      const budget = String(data.get("budget")).trim();
+      const row = { date, income: parseNumber(String(data.get("income"))).toFixed(2), cost: parseNumber(String(data.get("cost"))).toFixed(2),
+        budget: budget ? parseNumber(budget).toFixed(2) : undefined };
+      const next = [...rows.filter((old) => old.date !== date), row].sort((a, b) => a.date.localeCompare(b.date));
+      if (!dashboardDataSchema.safeParse({ kind, rows: next }).success) throw new Error("Controlla il mese e il limite di 120 periodi.");
+      setRows(next); setError("");
     } catch (issue) { setError((issue as Error).message); }
   }
   return <Section title="Controllo di gestione" description="Inserisci gli importi mensili per costruire il grafico.">
     <div className="box stack">
-      <div className="form-grid"><Field label="Contesto del grafico"><select value={kind} onChange={(event) => { setKind(event.target.value as DashboardKind); setRows([]); setYear(""); setError(""); }}>
+      <div className="form-grid"><Field label="Contesto del grafico"><select value={kind} onChange={(event) => {
+        if (rows.length && !window.confirm("Cambiare contesto e svuotare i dati aperti in questa dashboard?")) return;
+        setKind(event.target.value as DashboardKind); setRows([]); setYear(""); setError("");
+      }}>
         {Object.keys(dashboardLabels).map((key) => <option key={key}>{key}</option>)}
       </select></Field><Field label="Anno da visualizzare"><select value={year} onChange={(event) => setYear(event.target.value)}>
         <option value="">Tutti gli anni</option>{[...new Set(rows.map(({ date }) => date.slice(0, 4)))].map((item) => <option key={item}>{item}</option>)}</select></Field></div>
       <form className="form-grid" onSubmit={add}><Field label="Mese"><input required type="month" name="period" /></Field>
         <Field label={labels[0] + " (€)"}><input name="income" required inputMode="decimal"/></Field>
         <Field label={labels[1] + " (€)"}><input name="cost" required inputMode="decimal"/></Field>
+        <Field label="Budget delle uscite (€), facoltativo"><input name="budget" inputMode="decimal"/></Field>
         <div className="actions"><button className="primary" type="submit">Salva mese</button></div>
       </form><Alert>{error}</Alert>
     </div>
@@ -118,11 +137,21 @@ export function Dashboard({ save, initial }: { save: Save; initial: DashboardKin
       <div className="kpis"><div><span>{labels[0]}</span><strong>€ {euro(totals("income").toFixed(2))}</strong></div>
         <div><span>{labels[1]}</span><strong>€ {euro(totals("cost").toFixed(2))}</strong></div>
         <div><span>Saldo</span><strong>€ {euro(totals("income").minus(totals("cost")).toFixed(2))}</strong></div></div>
-      <div className="bar-legend"><span>{labels[0]}</span><span>{labels[1]}</span></div>
-      <div className="chart" role="img" aria-label={"Confronto mensile: " + labels.join(" e ")}><ResponsiveContainer width="100%" height="100%"><BarChart data={values}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="period"/><YAxis width={72}/><Tooltip formatter={(value) => "€ " + euro(String(value))}/><Bar dataKey={labels[0]} fill="#2c6856" radius={[4,4,0,0]}/><Bar dataKey={labels[1]} fill="#9eaa76" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div>
+      <Field label="Visualizzazione dashboard"><select value={chart} onChange={(event) => setChart(event.target.value)}>
+        {["Confronto mensile","Andamento del saldo","Flusso cumulato","Composizione delle uscite"].map((item) => <option key={item}>{item}</option>)}
+      </select></Field>
+      {chart === "Confronto mensile" ? <>
+        <div className="bar-legend"><span>{labels[0]}</span><span>{labels[1]}</span></div>
+        <div className="chart" role="img" aria-label={"Confronto mensile: " + labels.join(" e ")}><ResponsiveContainer width="100%" height="100%"><BarChart data={values}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="period"/><YAxis width={72}/><Tooltip formatter={(value) => "€ " + euro(String(value))}/><Bar dataKey={labels[0]} fill="#2c6856" radius={[4,4,0,0]}/><Bar dataKey={labels[1]} fill="#9eaa76" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div>
+      </> : chart === "Composizione delle uscite" ? expenses.length >= 2 ? <VisualBlock visual={{ type: "pie", basis: "Dati dell’utente", title: chart, unit: "€", points: expenses }}/> : <Empty>Servono almeno due mesi con uscite positive.</Empty>
+      : <VisualBlock visual={{ type: chart === "Andamento del saldo" ? (nets.length > 1 ? "line" : "bar") : "waterfall", basis: "Dati dell’utente", title: chart, unit: "€", points: nets }}/>}
+      {!!budgetRows.length && <p className="notice">Scostamento uscite · € {euro(variance.toFixed(2))} su {budgetRows.length} periodi con budget.</p>}
+      <div className="actions"><Field label="Orizzonte previsione (mesi)"><input value={forecast} maxLength={2} inputMode="numeric" onChange={(event) => setForecast(event.target.value)}/></Field>
+        {forecastValid && <p>Scenario con saldo medio mensile costante · € {euro(totals("income").minus(totals("cost")).div(filtered.length).mul(horizon).toFixed(2))}.</p>}
+      </div>
       <div className="table-scroll"><table><thead><tr><th>Mese</th><th>{labels[0]}</th><th>{labels[1]}</th><th>Azioni</th></tr></thead><tbody>{filtered.map((row) => <tr key={row.date}>
         <td>{row.date}</td><td>€ {euro(row.income)}</td><td>€ {euro(row.cost)}</td><td><button className="icon-btn" aria-label={"Elimina " + row.date} onClick={() => {setRows(rows.filter((item) => item.date !== row.date)); setYear("");}}><Trash2 size={16}/></button></td></tr>)}</tbody></table></div>
-      <button className="secondary" onClick={() => save({ kind: "Dashboard", title: "Dashboard " + kind + (year ? " " + year : ""), body: [labels.join(" · "), ...filtered.map((row) => [row.date, euro(row.income), euro(row.cost)].join(" · "))].join("\n") })}>Salva riepilogo nell’archivio</button>
+      <button className="secondary" onClick={() => save({ kind: "Dashboard", title: "Dashboard " + kind + (year ? " " + year : ""), dashboardData: { kind, rows: filtered }, body: [labels.join(" · "), ...filtered.map((row) => [row.date, euro(row.income), euro(row.cost)].join(" · "))].join("\n") })}>Salva dashboard nell’archivio</button>
     </div> : <Empty>Aggiungi un mese per visualizzare gli indicatori.</Empty>}
   </Section>;
 }
@@ -290,7 +319,7 @@ export function Archive({ items, save, update, remove, open }: { items: Entry[];
           event.preventDefault(); const data = new FormData(event.currentTarget);
           update({ ...entry, folder: String(data.get("folder")).trim(), tag: String(data.get("tag")).trim() });
         }}><Field label="Cartella"><input name="folder" defaultValue={entry.folder} maxLength={50}/></Field><Field label="Tag"><input name="tag" defaultValue={entry.tag} maxLength={50}/></Field><button className="secondary"><Check size={16}/> Salva cartella e tag</button></form>
-        <div className="actions">{["Bozza", "Strumento", "Fascicolo", "Consulenza"].includes(entry.kind) && <button className="primary" onClick={() => open(entry)}>Apri</button>}<button className="secondary" onClick={() => download("elemento.txt", entry.title + "\n\n" + entry.body)}>Esporta testo</button><button className="icon-btn" aria-label="Elimina elemento" onClick={() => { if (entry.kind === "Fascicolo" && !window.confirm("Eliminare il fascicolo mantenendo i documenti nell’archivio?")) return; remove(entry.id); setSelected(""); }}><Trash2 size={17}/></button></div>
+        <div className="actions">{(["Bozza", "Strumento", "Fascicolo", "Consulenza"].includes(entry.kind) || entry.dashboardData) && <button className="primary" onClick={() => open(entry)}>Apri</button>}<button className="secondary" onClick={() => download("elemento.txt", entry.title + "\n\n" + entry.body)}>Esporta testo</button><button className="icon-btn" aria-label="Elimina elemento" onClick={() => { if (entry.kind === "Fascicolo" && !window.confirm("Eliminare il fascicolo mantenendo i documenti nell’archivio?")) return; remove(entry.id); setSelected(""); }}><Trash2 size={17}/></button></div>
       </div> : <form className="box stack" onSubmit={(event) => {
         event.preventDefault(); const data = new FormData(event.currentTarget);
         const title = String(data.get("title")).trim(); const body = String(data.get("body")).trim();

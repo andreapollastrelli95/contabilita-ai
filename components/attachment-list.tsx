@@ -23,8 +23,10 @@ export function AttachmentList({ files, change, disabled = false }: { files: Att
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className="attachment-preview" src={"data:" + file.media.type + ";base64," + file.media.data} alt={"Anteprima di " + file.name}/>
       </details>}
+      {file.media?.type.startsWith("audio/") && <audio controls preload="none" src={"data:" + file.media.type.replace("audio/m4a", "audio/mp4") + ";base64," + file.media.data} aria-label={"Ascolta " + file.name}/>}
       <p className="help">Invia solo una copia sintetica o già anonimizzata, compresi tutti i contenuti visivi.</p>
     </>}
+    {file.format.startsWith("P7M") && <p className="help">Contenuto incorporato estratto. La validità della firma va controllata con un verificatore di firme digitali.</p>}
   </div>);
 }
 

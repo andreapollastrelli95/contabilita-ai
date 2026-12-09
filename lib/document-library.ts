@@ -30,6 +30,10 @@ export async function listDocuments(scope: string) {
 export function archiveDocument(scope: string, attachment: Attachment) {
   return transaction("readwrite", (store) => store.put({ id: identifier(scope, attachment.id), scope, attachment }));
 }
+export async function archiveDocuments(scope: string, files: Attachment[]) {
+  if (!files.length) return;
+  await transaction("readwrite", (store) => files.map((attachment) => store.put({ id: identifier(scope, attachment.id), scope, attachment })).at(-1)!);
+}
 export function removeDocument(scope: string, id: string) {
   return transaction("readwrite", (store) => store.delete(identifier(scope, id)));
 }

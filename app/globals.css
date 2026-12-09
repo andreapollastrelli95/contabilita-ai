@@ -280,3 +280,6 @@ input[type="checkbox"] { accent-color: #255645; }
 .risk-grid span { display: grid; place-items: center; padding: .4rem; border: 1px solid var(--line); background: var(--soft); border-radius: 4px; }
 .risk-grid span[data-risk="medium"] { background: #e8dfb3; color: #372b16; }
 .risk-grid span[data-risk="high"] { background: #e8baa3; color: #412819; }
+
+
+.attachment audio { max-width: 100%; }

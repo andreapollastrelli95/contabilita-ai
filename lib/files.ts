@@ -1,11 +1,16 @@
 import { documentLimits, type MediaType, type RequestDocument } from "./contracts";
 import { mediaSignature } from "./document-safety";
+import { embeddedCmsContent } from "./cms";
 export { anonymize } from "./document-safety";
 
 export type Attachment = { id: string; name: string; size: number; excerpt?: string; media?: { type: MediaType; data: string }; format: string; original?: File };
 const textExtensions = /\.(txt|csv|tsv|xml|json)$/i;
 const officeExtensions = /\.(docx|xlsx|xlsm|pptx|odt|ods|odp)$/i;
-export const documentAccept = ".pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.xlsm,.pptx,.odt,.ods,.odp,.txt,.csv,.tsv,.xml,.json";
+export const documentAccept = ".pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.xlsm,.pptx,.odt,.ods,.odp,.txt,.csv,.tsv,.xml,.json,.p7m,.wav,.webm,.ogg,.m4a";
+const mediaByExtension: Partial<Record<string, MediaType>> = {
+  pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
+  wav: "audio/wav", webm: "audio/webm", ogg: "audio/ogg", m4a: "audio/m4a",
+};
 
 export function prepareDocuments(files: Attachment[], selected: Map<string, number>) {
   const documents: RequestDocument[] = [];
@@ -99,6 +104,19 @@ export async function readAttachment(file: File): Promise<Attachment> {
   if (file.size === 0 || file.size > documentLimits.fileBytes) throw new Error("Scegli un file non vuoto di massimo 1,5 MB.");
   const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
   const attachment = { id: crypto.randomUUID(), name: file.name, size: file.size, format: extension.toUpperCase(), original: file };
+  if (extension === "p7m") {
+    const bytes = embeddedCmsContent(new Uint8Array(await file.arrayBuffer()));
+    if (mediaSignature("application/pdf", bytes)) {
+      const payload = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      const document = await readAttachment(new File([payload], "contenuto.pdf", { type: "application/pdf" }));
+      return { ...attachment, format: "P7M · PDF estratto", media: document.media };
+    }
+    const excerpt = new TextDecoder("utf-8", { fatal: true }).decode(bytes).trim();
+    if (!excerpt.startsWith("<")) throw new Error("Contenuto P7M compatibile solo con XML o PDF incorporati.");
+    if (excerpt.length > documentLimits.excerpt) throw new Error("L’XML estratto supera 15.000 caratteri. Salva un estratto.");
+    xml(excerpt);
+    return { ...attachment, format: "P7M · XML estratto", excerpt };
+  }
   if (textExtensions.test(file.name) || officeExtensions.test(file.name)) {
     const excerpt = textExtensions.test(file.name) ? await file.text() : await extractOffice(file);
     if (excerpt.includes("\0") || excerpt.includes("\uFFFD")) throw new Error("Il contenuto non è leggibile come testo UTF-8. Riesporta il file.");
@@ -108,7 +126,7 @@ export async function readAttachment(file: File): Promise<Attachment> {
     if (excerpt.length > documentLimits.excerpt) throw new Error("Il testo supera 15.000 caratteri. Salva e carica un estratto.");
     return { ...attachment, excerpt };
   }
-  const type = extension === "pdf" ? "application/pdf" : extension === "png" ? "image/png" : extension === "webp" ? "image/webp" : ["jpeg", "jpg"].includes(extension) ? "image/jpeg" : null;
+  const type = Object.hasOwn(mediaByExtension, extension) ? mediaByExtension[extension] : undefined;
   if (!type) throw new Error("Formato non supportato. Salva una copia come PDF, testo o immagine JPEG/PNG.");
   if (!mediaSignature(type, new Uint8Array(await file.slice(0, 16).arrayBuffer()))) throw new Error("Il contenuto non corrisponde all’estensione del file.");
   if (type === "application/pdf" && /\/Encrypt\b/.test(await file.text())) throw new Error("Il PDF è protetto. Salva una copia leggibile prima di caricarlo.");

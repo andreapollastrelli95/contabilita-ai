@@ -24,7 +24,7 @@ export const modes = [
 ] as const;
 
 export const documentLimits = { files: 8, fileBytes: 1_500_000, requestBytes: 4_000_000, mediaBase64: 3_600_000, excerpt: 15_000 } as const;
-export const mediaTypes = ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const;
+export const mediaTypes = ["application/pdf", "image/jpeg", "image/png", "image/webp", "audio/wav", "audio/webm", "audio/ogg", "audio/m4a"] as const;
 export type MediaType = typeof mediaTypes[number];
 
 export const documentSchema = z.discriminatedUnion("kind", [
@@ -40,6 +40,16 @@ export const customSpecialistSchema = z.object({
 });
 export type CustomSpecialist = z.infer<typeof customSpecialistSchema>;
 export const consultationModes = ["Individuale", "Rapida", "Approfondita", "Contraddittorio", "Secondo parere", "Passaggio di consegne", "Simulazione"] as const;
+export const caseStates = ["Da analizzare", "In lavorazione", "In attesa di documenti", "Da verificare", "Completato", "Archiviato"] as const;
+export const dashboardDataSchema = z.object({
+  kind: z.enum(["Impresa", "Ente pubblico", "Famiglia"]),
+  rows: z.array(z.object({
+    date: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+    income: z.string().regex(/^\d{1,12}\.\d{2}$/), cost: z.string().regex(/^\d{1,12}\.\d{2}$/),
+    budget: z.string().regex(/^\d{1,12}\.\d{2}$/).optional(),
+  })).max(120),
+});
+export type DashboardData = z.infer<typeof dashboardDataSchema>;
 export const consultationSchema = z.object({
   type: z.enum(consultationModes),
   roles: z.array(z.object({ id: z.string().regex(/^[a-z0-9-]{2,36}$/), custom: customSpecialistSchema.optional(),
@@ -79,6 +89,8 @@ const recordKinds = ["Risposta", "Appunto", "Procedura", "Scadenza", "Bozza", "S
 export const backupSchema = z.object({
   version: z.literal(1).optional(),
   profiles: z.array(context.extend({ id: z.uuid(), archived: z.boolean() })).max(250),
+  customSpecialists: z.array(customSpecialistSchema).max(150).optional(),
+  stakeholderFavorites: z.array(z.string().max(36)).max(186).optional(),
   entries: z.array(z.object({
     id: z.uuid(), title: z.string().min(1).max(255), body: z.string().max(80_000),
     kind: z.enum(recordKinds), scope: z.union([z.literal(""), z.uuid()]), date: z.iso.datetime(),
@@ -87,8 +99,9 @@ export const backupSchema = z.object({
     folder: z.string().max(100).optional(), tool: z.string().max(100).optional(),
     caseId: z.uuid().optional(), documentIds: z.array(z.uuid()).max(50).optional(),
     stakeholders: z.array(z.string().max(36)).max(36).optional(), question: z.string().max(7500).optional(),
-    consultationType: z.enum(consultationModes).optional(), state: z.enum(["Da analizzare", "In lavorazione", "In attesa di documenti", "Da verificare", "Completato", "Archiviato"]).optional(),
+    consultationType: z.enum(consultationModes).optional(), state: z.enum(caseStates).optional(),
     favorite: z.boolean().optional(),
+    dashboardData: dashboardDataSchema.optional(),
   })).max(2500),
 }).superRefine(({ profiles, entries }, ctx) => {
   const profileIds = new Set(profiles.map((profile) => profile.id));

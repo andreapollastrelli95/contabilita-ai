@@ -1,16 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Consultation, Context } from "./contracts";
+import type { caseStates, Consultation, Context, DashboardData } from "./contracts";
+export { caseStates } from "./contracts";
 
 export type Panel = "home" | "profiles" | "settings" | "calculators" | "review" | "sources" | "sectors" | "dashboard" | "documents" | "procedures" | "calendar" | "learn" | "news" | "archive" | "custom" | "stakeholders" | "cases";
-export const caseStates = ["Da analizzare", "In lavorazione", "In attesa di documenti", "Da verificare", "Completato", "Archiviato"] as const;
 export type RecordKind = "Risposta" | "Appunto" | "Procedura" | "Scadenza" | "Bozza" | "Simulazione" | "Settore" | "Strumento" | "Dashboard" | "Fascicolo" | "Consulenza";
 export type Entry = {
   id: string; title: string; body: string; kind: RecordKind; scope: string; date: string;
   steps?: { label: string; done: boolean }[]; due?: string; tag?: string; folder?: string; tool?: string;
   caseId?: string; documentIds?: string[]; stakeholders?: string[]; question?: string;
   consultationType?: Consultation["type"]; state?: typeof caseStates[number]; favorite?: boolean;
+  dashboardData?: DashboardData;
 };
 export type EntryDraft = Omit<Entry, "id" | "scope" | "date">;
 export type Save = (item: EntryDraft) => boolean;

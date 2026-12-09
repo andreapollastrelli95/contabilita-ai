@@ -54,3 +54,31 @@ test("valida i documenti, esige conferma e riconosce le firme dei media", () => 
   assert.equal(mediaSignature("image/png", Buffer.from("finto PDF")), false);
   assert.equal(anonymize("Ufficio: esempio@example.invalid"), "Ufficio: [EMAIL]");
 });
+
+
+
+test("estrae soltanto il contenuto incorporato da un CMS e rifiuta buste tronche", async () => {
+  const { embeddedCmsContent } = await import("../lib/cms");
+  const part = (tag: number, ...contents: Buffer[]) => {
+    const data = Buffer.concat(contents);
+    assert.ok(data.length < 128);
+    return Buffer.concat([Buffer.from([tag, data.length]), data]);
+  };
+  const id = (last: number) => part(6, Buffer.from([42, 134, 72, 134, 247, 13, 1, 7, last]));
+  const payload = Buffer.from("<Fattura>Test</Fattura>");
+  const cms = part(48, id(2), part(160, part(48, part(2, Buffer.from([1])), part(49),
+    part(48, id(1), part(160, part(4, payload))), part(49))));
+  assert.equal(Buffer.from(embeddedCmsContent(cms)).toString(), payload.toString());
+  assert.throws(() => embeddedCmsContent(cms.subarray(0, -2)));
+});
+
+test("interpreta grafici dichiarativi e lascia visibili i blocchi non ammessi", async () => {
+  const { plotData, splitVisuals } = await import("../lib/visuals");
+  const block = (value: object) => ["```visual", JSON.stringify(value), "```"].join("\n");
+  const chart = { type: "waterfall", title: "Scenario", basis: "Simulazione", points: [{ label: "Entrate", value: 10 }, { label: "Uscite", value: -7 }] };
+  const result = splitVisuals("Prima\n\n" + block(chart) + "\n\nDopo");
+  assert.equal(result.visuals.length, 1);
+  assert.match(result.text, /Prima[\s\S]+Dopo/);
+  assert.deepEqual(plotData(chart.points).map((point) => point.range), [[0, 10], [3, 10]]);
+  assert.equal(splitVisuals(block({ ...chart, type: "pie" })).visuals.length, 0);
+});

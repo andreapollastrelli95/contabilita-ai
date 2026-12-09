@@ -5,11 +5,12 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowDownToLine, ArrowLeft, ArrowUp, BookOpen, BookOpenCheck, BriefcaseBusiness, Calculator, CalendarDays, Camera, ChartNoAxesCombined, Check, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, Copy, Files, FolderOpen, GraduationCap, House, Landmark, Layers3, LayoutGrid, LockKeyhole, LogOut, Menu, Mic, Moon, Newspaper, Paperclip, Plus, ReceiptText, Scale, Search, Settings2, SlidersHorizontal, Sparkles, Sun, Users, X } from "lucide-react";
 import { areas, examples, official, references, sectors, type SourceReference } from "@/lib/catalog";
-import { backupSchema, consultationSchema, context as profileSchema, customSpecialistSchema, documentLimits, profileFields, modes, type Context, type CustomSpecialist, type Profile } from "@/lib/contracts";
+import { backupSchema, consultationSchema, context as profileSchema, customSpecialistSchema, documentLimits, profileFields, modes, type Context, type CustomSpecialist, type DashboardData, type Profile } from "@/lib/contracts";
 import { documentAccept, download, prepareDocuments, readAttachment, type Attachment } from "@/lib/files";
 import { formulas } from "@/lib/calculations";
 import { emptyProfile, useLocal, type Entry, type EntryDraft, type Panel, type Save } from "@/lib/local";
-import { archiveDocument, clearDocuments, listDocuments } from "@/lib/document-library";
+import { archiveDocuments, clearDocuments, listDocuments } from "@/lib/document-library";
+import { anonymize } from "@/lib/document-safety";
 import { stakeholders, type Specialist } from "@/lib/stakeholders";
 import type { Perspective } from "@/lib/consultations";
 import { Alert, Archive, Calculators, Calendar, Dashboard, Documents, Empty, Field, Learn, Procedures, Review, Section } from "./tools";
@@ -19,6 +20,7 @@ import { Cases } from "./cases";
 import { Stakeholders, type ConsultationDraft } from "./stakeholders";
 import { splitVisuals } from "@/lib/visuals";
 import { VisualBlock } from "./visuals";
+import { AudioNote } from "./audio-note";
 
 const icons = { book: BookOpen, receipt: ReceiptText, briefcase: BriefcaseBusiness, landmark: Landmark, layers: Layers3, scale: Scale, users: Users, files: Files, chart: ChartNoAxesCombined, calculator: Calculator, list: ClipboardList, calendar: CalendarDays, school: GraduationCap, news: Newspaper, folder: FolderOpen, sliders: SlidersHorizontal };
 type Area = typeof areas[number];
@@ -159,10 +161,12 @@ export default function Workspace() {
   const [newSector, setNewSector] = useState("");
   const [consultation, setConsultation] = useState<ConsultationDraft | null>(null);
   const [specialistProposal, setSpecialistProposal] = useState<CustomSpecialist | null>(null);
+  const [dashboardDraft, setDashboardDraft] = useState<{ id: string; data: DashboardData } | null>(null);
   const [caseSelection, setCaseSelection] = useState("");
   const [library, setLibrary] = useState<Attachment[]>([]);
   const [libraryPicker, setLibraryPicker] = useState(false);
   const [savingReply, setSavingReply] = useState(false);
+  const [audioSession, setAudioSession] = useState(0);
   const composer = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const capture = useRef<HTMLInputElement>(null);
@@ -173,6 +177,8 @@ export default function Workspace() {
   const sessionVersion = useRef(0);
   const active = signedIn ? profiles.find((item) => item.id === selected && !item.archived) : undefined;
   const scope = active?.id ?? "";
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
   const scoped = signedIn ? entries.filter((item) => item.scope === scope) : [];
   const caseEntries = scoped.filter((item) => item.kind === "Fascicolo");
   const profilesForConsultation: Specialist[] = [...stakeholders, ...customSpecialists.map((item): Specialist => ({
@@ -237,9 +243,10 @@ export default function Workspace() {
     request.current?.abort(); request.current = null; fileLoad.current = null; setLoadingFile(false);
     setWorking(false); setMessages([]); changeAttachments([]); setError(""); setPrompt(""); setMode("Automatica"); setArea("");
     setConsultation(null); setLibraryPicker(false);
+    setAudioSession((value) => value + 1);
   }
   function chooseProfile(id: string) {
-    if (selected !== id) { sessionVersion.current++; clearConversation(); setDocumentText(""); setProcedureDraft(""); setToolDraft(null); setCaseSelection(""); setSelected(id); }
+    if (selected !== id) { sessionVersion.current++; clearConversation(); setDocumentText(""); setProcedureDraft(""); setToolDraft(null); setCaseSelection(""); setDashboardDraft(null); setSelected(id); }
   }
   function navigate(next: Panel) {
     setMenu(false); setSearchOpen(false); setQuery("");
@@ -255,7 +262,11 @@ export default function Workspace() {
   }
   function launch(name: string) { setSimulator(name); navigate("calculators"); }
   function openArea(item: Area) {
-    if ("panel" in item) { if (item.panel === "calculators") setSimulator("IVA"); navigate(item.panel); }
+    if ("panel" in item) {
+      if (item.panel === "calculators") setSimulator("IVA");
+      if (item.panel === "dashboard") setDashboardDraft(null);
+      navigate(item.panel);
+    }
     else ask(item.prompt, "Automatica", item.title);
   }
   function createEntry(item: EntryDraft) {
@@ -270,7 +281,7 @@ export default function Workspace() {
   function removeEntry(id: string) { if (signedIn) setEntries((items) => items.filter((item) => item.id !== id || item.scope !== scope)); }
   function resetPrivate() {
     sessionVersion.current++;
-    clearConversation(); setSignedIn(false); setStatus(null); setPanel("home"); setDocumentText(""); setProfileDraft(null); setProcedureDraft(""); setToolDraft(null); setCaseSelection("");
+    clearConversation(); setSignedIn(false); setStatus(null); setPanel("home"); setDocumentText(""); setProfileDraft(null); setProcedureDraft(""); setToolDraft(null); setCaseSelection(""); setDashboardDraft(null); setSpecialistProposal(null);
   }
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -457,6 +468,8 @@ export default function Workspace() {
       const newProfiles = backup.profiles.filter((item) => !profileIds.has(item.id));
       const newEntries = backup.entries.filter((item) => !entryIds.has(item.id));
       setProfiles([...profiles, ...newProfiles]); setEntries([...newEntries, ...entries]);
+      if (backup.customSpecialists) setCustomSpecialists((current) => [...new Map([...backup.customSpecialists!, ...current].map((item) => [item.id, item])).values()]);
+      if (backup.stakeholderFavorites) setStakeholderFavorites((current) => [...new Set([...current, ...backup.stakeholderFavorites!])]);
       setToast(`Importati ${newProfiles.length} profili e ${newEntries.length} elementi.`);
     } catch { setToast("Il file di backup non è compatibile o supera 2,5 MB."); }
   }
@@ -466,7 +479,7 @@ export default function Workspace() {
   async function refreshLibrary() {
     const version = sessionVersion.current;
     const files = await listDocuments(scope);
-    if (version === sessionVersion.current) setLibrary(files);
+    if (version === sessionVersion.current && currentScope.current === scope) setLibrary(files);
   }
   function consultDraft(draft: ConsultationDraft | null, text?: string) {
     const changed = draft?.type !== consultation?.type || draft?.roles.join(",") !== consultation?.roles.join(",");
@@ -497,7 +510,7 @@ export default function Workspace() {
     clearConversation(); navigate("stakeholders");
     const valid = (entry.stakeholders ?? []).filter((id) => profilesForConsultation.some((role) => role.id === id));
     const from = profilesForConsultation.find((item) => item.id === valid[0])?.name;
-    setConsultation({ type, roles: type === "Rapida" ? valid.slice(0, 5) : [], previous: entry.body.slice(0, 6500), from, caseId: entry.caseId });
+    setConsultation({ type, roles: type === "Rapida" ? valid.slice(0, 5) : [], previous: anonymize(entry.body).slice(0, 6500), from, caseId: entry.caseId });
     setPrompt((entry.question || "Verifica il caso: " + entry.title).slice(0, 7500));
     setMode("Relazione professionale");
     setAttachments(offered ?? library.filter((item) => entry.documentIds?.includes(item.id)).slice(0, documentLimits.files));
@@ -506,7 +519,7 @@ export default function Workspace() {
     clearConversation(); navigate("stakeholders");
     const roles = (entry.stakeholders ?? []).filter((id) => profilesForConsultation.some((item) => item.id === id));
     const type = roles.length > 1 ? "Rapida" : "Individuale";
-    setConsultation({ type, roles, caseId: entry.caseId, previous: entry.body.slice(0, 6500) });
+    setConsultation({ type, roles, caseId: entry.caseId, previous: anonymize(entry.body).slice(0, 6500) });
     setMessages([{ role: "user", text: entry.question ?? entry.title, mode: "Relazione professionale" },
       { role: "model", text: entry.body, mode: "Relazione professionale", consultation: { type, roles, caseId: entry.caseId } }]);
     setMode("Relazione professionale");
@@ -514,7 +527,7 @@ export default function Workspace() {
   }
   function responseEntry(item: Message, previous: Message | undefined, caseId?: string, documentIds?: string[]): EntryDraft {
     const listing = item.documents?.length ? "\n\n## Documenti\n" + item.documents.map((file, i) => "D" + (i + 1) + " · " + file.name).join("\n") : "";
-    const body = [item.text, ...(item.perspectives ?? []).map((role) => "## " + role.name + "\n\n" + role.text)].join("\n\n").slice(0, 78000) + listing;
+    const body = ([item.text, ...(item.perspectives ?? []).map((role) => "## " + role.name + "\n\n" + role.text)].join("\n\n").slice(0, 78000) + listing).slice(0, 80000);
     return {
       kind: item.consultation ? "Consulenza" : "Risposta", title: previous?.text.slice(0, 95) || "Risposta AI",
       question: previous?.text, body, caseId, documentIds, stakeholders: item.consultation?.roles, consultationType: item.consultation?.type,
@@ -527,10 +540,10 @@ export default function Workspace() {
     const files = item?.documents ?? attachments;
     setSavingReply(true); setError("");
     try {
-      await Promise.all(files.map((file) => archiveDocument(scope, file)));
+      await archiveDocuments(scope, files);
       if (version !== sessionVersion.current) return;
       const ids = [...new Set([...(linkedCase?.documentIds ?? []), ...files.map((file) => file.id)])].slice(0, 50);
-      if (linkedCase) updateEntry({ ...linkedCase, documentIds: ids });
+      if (linkedCase) updateEntry({ ...linkedCase, documentIds: ids, stakeholders: [...new Set([...(linkedCase.stakeholders ?? []), ...(item?.consultation?.roles ?? [])])].slice(0, 36) });
       const caseId = linkedCase?.id ?? createEntry({ kind: "Fascicolo", title: (previous?.text || prompt || attachments[0]?.name || "Nuovo fascicolo").slice(0, 100),
         body: (previous?.text || prompt).slice(0, 7500), state: "Da analizzare", documentIds: ids, stakeholders: item?.consultation?.roles });
       if (item && caseId) createEntry(responseEntry(item, previous, caseId, files.map((file) => file.id)));
@@ -592,6 +605,7 @@ export default function Workspace() {
           <div className="composer-utilities"><button type="button" className="icon-btn" aria-label="Allega documento" onClick={() => fileInput.current?.click()} disabled={loadingFile}><Paperclip size={19}/></button>
             <button type="button" className="icon-btn" aria-label="Usa fotocamera" onClick={() => capture.current?.click()} disabled={loadingFile}><Camera size={19}/></button>
             <button type="button" className="icon-btn mic" aria-label="Detta una domanda" onClick={voice}><Mic size={19}/></button>
+            {ready && <AudioNote key={audioSession} add={(files) => void addFiles(files)} fail={setError} disabled={loadingFile || working}/>}
             {signedIn && <button type="button" className="icon-btn" aria-label="Scegli dall’archivio documenti" aria-expanded={libraryPicker} onClick={() => setLibraryPicker(!libraryPicker)}><FolderOpen size={19}/></button>}<span className="tool-divider"/>
             <span className="mode"><select aria-label="Modalità di risposta" value={mode} onChange={(event) => setMode(event.target.value as Mode)}>{modes.map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={14}/></span>
           </div>
@@ -636,7 +650,7 @@ export default function Workspace() {
       <p className="help">Se supportato, usa l’opzione di installazione del browser. Su iPhone, apri il menu Condividi di Safari e scegli Aggiungi alla schermata Home.</p>
     </div>
     <div className="box stack"><h2>Accesso e dati locali</h2><p className="help">Profili e archivi sono memorizzati nel browser di questo dispositivo. Usa un profilo browser personale.</p>
-      {signedIn ? <div className="actions"><button className="secondary" onClick={() => download("backup-contabilita-ai.json", JSON.stringify({ version: 1, profiles, entries }, null, 2), "application/json")}>Esporta dati</button>
+      {signedIn ? <div className="actions"><button className="secondary" onClick={() => download("backup-contabilita-ai.json", JSON.stringify({ version: 1, profiles, entries, customSpecialists, stakeholderFavorites }, null, 2), "application/json")}>Esporta dati</button>
         <button className="secondary" onClick={() => backupInput.current?.click()}>Importa backup</button>
         <button className="secondary" onClick={async () => {
           if (!window.confirm("Eliminare profili, consulenze e documenti archiviati in questo browser?")) return;
@@ -673,7 +687,7 @@ export default function Workspace() {
     case "sources": content = <Sources/>; break;
     case "news": content = <News/>; break;
     case "sectors": content = sectorPanel; break;
-    case "calculators": content = <Calculators key={simulator} initial={simulator} save={save}/>; break;
+    case "calculators": content = <Calculators key={simulator} initial={simulator} save={save} create={() => navigate("custom")}/>; break;
     case "review": content = <Review ask={(value) => ask(value, "Controlla e verifica")}/>; break;
     case "stakeholders": content = signedIn && <Stakeholders key={scope + ":" + (consultation?.caseId ?? "") + ":" + (specialistProposal?.id ?? "")} all={profilesForConsultation} selected={consultation}
       configure={consultDraft} composer={assistant} favorites={stakeholderFavorites}
@@ -682,9 +696,9 @@ export default function Workspace() {
       proposal={specialistProposal} propose={() => ask("Configura uno specialista per questa esigenza: ", "Configurazione specialista")}
       cases={caseEntries} attachments={attachments} useCase={useCase} resume={resumeConsultation} update={updateEntry} remove={removeEntry}
       reuse={usePrevious} launch={launch} openSources={() => navigate("sources")} openReview={() => navigate("review")} simulation={startSimulation}/>; break;
-    case "cases": content = signedIn && <Cases key={scope} scope={scope} records={scoped} selected={caseSelection} choose={setCaseSelection} documents={library}
+    case "cases": content = signedIn && <Cases key={scope} scope={scope} records={scoped} selected={caseSelection} choose={setCaseSelection} documents={library} specialists={profilesForConsultation}
       create={createEntry} update={updateEntry} remove={removeEntry} refresh={refreshLibrary} consult={startCase} resume={resumeConsultation}/>; break;
-    case "dashboard": content = <Dashboard key={scope} save={save} initial={/comun|pubblic|ente locale/i.test(active?.subject ?? "") ? "Ente pubblico" : /famigli|privat/i.test(active?.subject ?? "") ? "Famiglia" : "Impresa"}/>; break;
+    case "dashboard": content = <Dashboard key={scope + ":" + (dashboardDraft?.id ?? "")} draft={dashboardDraft?.data ?? null} save={save} initial={/comun|pubblic|ente locale/i.test(active?.subject ?? "") ? "Ente pubblico" : /famigli|privat/i.test(active?.subject ?? "") ? "Famiglia" : "Impresa"}/>; break;
     case "documents": content = <Documents key={scope} initial={documentText} save={save} attach={() => fileInput.current?.click()} ask={(value) => ask(value, "Bozza di documento")} online={online}/>; break;
     case "procedures": content = <Procedures key={scope} initial={procedureDraft} items={scoped.filter((item) => item.kind === "Procedura")} save={save} update={updateEntry} remove={removeEntry} ask={() => ask("Crea una procedura pratica con checklist per questa attività: ", "Procedura operativa")}/>; break;
     case "calendar": content = <Calendar key={scope} items={scoped.filter((item) => item.kind === "Scadenza")} save={save} remove={removeEntry}/>; break;
@@ -693,6 +707,7 @@ export default function Workspace() {
       if (item.kind === "Bozza") { setDocumentText(item.body); navigate("documents"); }
       else if (item.kind === "Fascicolo") { setCaseSelection(item.id); navigate("cases"); }
       else if (item.kind === "Consulenza") resumeConsultation(item);
+      else if (item.dashboardData) { setDashboardDraft({ id: item.id, data: item.dashboardData }); navigate("dashboard"); }
       else launch(item.tool || "IVA");
     }}/>; break;
     case "custom": content = <Custom key={scope} draft={toolDraft} update={updateEntry} items={scoped.filter((item) => item.kind === "Strumento")} save={save} launch={launch} ask={() => ask("Vorrei uno strumento che mi aiuti a ", "Configurazione strumento")}/>; break;

@@ -9,6 +9,10 @@ export function mediaSignature(type: MediaType, bytes: Uint8Array) {
     case "image/jpeg": return bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
     case "image/png": return ascii(1, "PNG\r\n\x1a\n") && bytes[0] === 137;
     case "image/webp": return ascii(0, "RIFF") && ascii(8, "WEBP");
+    case "audio/wav": return ascii(0, "RIFF") && ascii(8, "WAVE");
+    case "audio/webm": return bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+    case "audio/ogg": return ascii(0, "OggS");
+    case "audio/m4a": return ascii(4, "ftyp");
   }
 }
 

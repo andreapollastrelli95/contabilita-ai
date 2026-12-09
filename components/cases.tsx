@@ -6,16 +6,18 @@ import { caseStates, italianDate, type Entry, type EntryDraft } from "@/lib/loca
 import { dateLocal } from "@/lib/local";
 import { documentAccept, download, readAttachment, type Attachment } from "@/lib/files";
 import { archiveDocument, removeDocument } from "@/lib/document-library";
+import type { Specialist } from "@/lib/stakeholders";
 import { Alert, Empty, Field, Section } from "./tools";
 
 type Props = {
   scope: string; records: Entry[]; selected: string; choose: (id: string) => void; documents: Attachment[];
+  specialists: Specialist[];
   create: (record: EntryDraft) => string | undefined; update: (entry: Entry) => void; remove: (id: string) => void;
   refresh: () => Promise<void>; consult: (entry: Entry) => void; resume: (entry: Entry) => void;
 };
 const archiveName = (name: string) => name.replace(/[^\p{L}\p{N}._ -]/gu, "_").replace(/^\.+/, "").slice(0, 100) || "documento";
 
-export function Cases({ scope, records, selected, choose, documents, create, update, remove, refresh, consult, resume }: Props) {
+export function Cases({ scope, records, selected, choose, documents, specialists, create, update, remove, refresh, consult, resume }: Props) {
   const cases = records.filter((entry) => entry.kind === "Fascicolo");
   const current = cases.find((entry) => entry.id === selected);
   const related = records.filter((entry) => current && entry.caseId === current.id);
@@ -32,10 +34,11 @@ export function Cases({ scope, records, selected, choose, documents, create, upd
     const values = new FormData(form);
     const title = String(values.get("title")).trim();
     if (!title) return;
+    const stakeholders = values.getAll("specialists").map(String);
     if (current) update({ ...current, title, body: String(values.get("description")).trim(),
-      tag: String(values.get("tag")).trim(), state: values.get("state") as Entry["state"], due: String(values.get("due")) || undefined });
+      tag: String(values.get("tag")).trim(), state: values.get("state") as Entry["state"], due: String(values.get("due")) || undefined, stakeholders });
     else {
-      const id = create({ kind: "Fascicolo", title, body: String(values.get("description")).trim(), tag: String(values.get("tag")).trim(), state: "Da analizzare", documentIds: [] });
+      const id = create({ kind: "Fascicolo", title, body: String(values.get("description")).trim(), tag: String(values.get("tag")).trim(), state: "Da analizzare", documentIds: [], stakeholders });
       if (id) { form.reset(); choose(id); }
     }
   }
@@ -92,6 +95,10 @@ export function Cases({ scope, records, selected, choose, documents, create, upd
           <Field label="Titolo del fascicolo"><input name="title" defaultValue={current?.title} maxLength={150} required disabled={uploading}/></Field>
           <Field label="Descrizione del caso"><textarea name="description" rows={3} defaultValue={current?.body} maxLength={7500} disabled={uploading}/></Field>
           <Field label="Tag"><input name="tag" defaultValue={current?.tag} maxLength={100} disabled={uploading}/></Field>
+          <details><summary>Specialisti e interlocutori associati</summary>
+            <fieldset className="stakeholder-picks"><legend>Profili della pratica</legend>{specialists.map((item) =>
+              <label className="consent" key={item.id}><input type="checkbox" name="specialists" value={item.id} defaultChecked={current?.stakeholders?.includes(item.id)} disabled={uploading}/>{item.name}</label>)}</fieldset>
+          </details>
           {current && <div className="form-grid">
             <Field label="Stato"><select name="state" defaultValue={current.state ?? caseStates[0]} disabled={uploading}>{caseStates.map((item) => <option key={item}>{item}</option>)}</select></Field>
             <Field label="Scadenza del fascicolo"><input name="due" type="date" defaultValue={current.due} disabled={uploading}/></Field>
@@ -129,7 +136,7 @@ export function Cases({ scope, records, selected, choose, documents, create, upd
       <p className="help">Apertura · {italianDate(current.date)}{current.due ? " · Scadenza " + italianDate(current.due) : ""}</p>
       <div className="actions">
         <button className="secondary" onClick={() => create({ kind: "Procedura", title: "Checklist · " + current.title, body: "", steps: [], caseId: current.id })}>Crea checklist</button>
-        {current.due && <button className="secondary" onClick={() => create({ kind: "Scadenza", title: current.title, due: current.due || dateLocal(), body: current.body, caseId: current.id })}>Aggiungi allo scadenzario</button>}
+        {current.due && <button className="secondary" disabled={related.some((item) => item.kind === "Scadenza" && item.due === current.due)} onClick={() => create({ kind: "Scadenza", title: current.title, due: current.due || dateLocal(), body: current.body, caseId: current.id })}>Aggiungi allo scadenzario</button>}
       </div>
       {related.map((item) => <div className="case-row" key={item.id}><span><strong>{item.title}</strong><small>{item.kind} · {italianDate(item.date)}</small></span>
         {item.kind === "Consulenza" && <button className="quiet" onClick={() => resume(item)}>Apri consulenza</button>}

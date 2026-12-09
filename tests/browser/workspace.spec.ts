@@ -65,7 +65,7 @@ test("autenticazione, allegato anonimizzato e contesto inviato con consenso", as
   await expect(page.getByText("Risposta sintetica di prova")).toBeVisible();
   await page.getByRole("button", { name: "Archivia", exact: true }).click();
   await open(page, "Archivio personale");
-  await expect(page.getByRole("button", { name: /Analizza il documento/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Analizza gli allegati/ })).toBeVisible();
   await page.getByLabel("Contesto operativo").selectOption("");
   await expect(page.getByText("Non ci sono elementi per questa ricerca.")).toBeVisible();
 });
@@ -219,4 +219,27 @@ test("documenti sintetici, fogli multipli, contenuto non valido e rimozione", as
   await expect(page.getByRole("alert").filter({ hasText: /danneggiato.png/ })).toBeVisible();
   await page.getByRole("button", { name: "Rimuovi allegato caso.pdf" }).click();
   await expect(page.getByText(/· caso.pdf/)).toHaveCount(0);
+});
+
+
+
+test("estrae l’XML P7M e carica una nota vocale sintetica", async ({ page }) => {
+  const part = (tag: number, ...contents: Buffer[]) => {
+    const data = Buffer.concat(contents);
+    if (data.length >= 128) throw new Error("Fixture CMS troppo grande");
+    return Buffer.concat([Buffer.from([tag, data.length]), data]);
+  };
+  const id = (last: number) => part(6, Buffer.from([42, 134, 72, 134, 247, 13, 1, 7, last]));
+  const sample = "<Fattura>Documento sintetico</Fattura>";
+  const cms = part(48, id(2), part(160, part(48, part(2, Buffer.from([1])), part(49),
+    part(48, id(1), part(160, part(4, Buffer.from(sample)))), part(49))));
+  await page.context().grantPermissions(["microphone"]);
+  await page.goto("/");
+  await expect(page.locator(".app-shell")).toHaveAttribute("data-ready", "true");
+  await page.locator("input[type=file]").first().setInputFiles({ name: "fattura.xml.p7m", mimeType: "application/pkcs7-mime", buffer: cms });
+  await expect(page.getByLabel("Anteprima modificabile del testo")).toHaveValue(sample);
+  await expect(page.getByText(/La validità della firma va controllata/)).toBeVisible();
+  await page.getByRole("button", { name: /Registra nota vocale/ }).click();
+  await page.getByRole("button", { name: "Termina registrazione vocale" }).click();
+  await expect(page.locator(".attachment audio")).toBeVisible();
 });
