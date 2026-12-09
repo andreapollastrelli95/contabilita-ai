@@ -1,11 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 
 async function open(page: Page, title: string) {
+  await expect(page.locator(".app-shell")).toHaveAttribute("data-ready", "true");
   const search = page.getByRole("searchbox", { name: "Ricerca globale" });
   await search.fill(title);
   await search.press("Enter");
 }
 async function signIn(page: Page) {
+  await expect(page.locator(".app-shell")).toHaveAttribute("data-ready", "true");
   await page.getByRole("button", { name: "Accedi", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Codice di accesso").fill("synthetic-browser-test-access");
@@ -47,7 +49,7 @@ test("autenticazione, allegato anonimizzato e contesto inviato con consenso", as
   await page.getByRole("button", { name: "Maschera identificativi comuni" }).click();
   await expect(page.getByLabel("Anteprima modificabile del testo")).toHaveValue("Fattura sintetica, contatto [EMAIL]");
   await page.getByRole("button", { name: "Invia richiesta" }).click();
-  await expect(page.getByRole("alert")).toContainText("Conferma l’invio");
+  await expect(page.getByRole("alert").filter({ hasText: "Conferma l’invio" })).toBeVisible();
   await page.route("**/api/ai", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     const payload = route.request().postDataJSON();
@@ -91,4 +93,40 @@ test("grafico, controllo Dare/Avere ed esportazioni", async ({ page }) => {
     const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: label, exact: true }).click()]);
     expect(download.suggestedFilename()).toBe(name);
   }
+});
+
+
+
+test("news dalla fonte e accesso alle schede normative", async ({ page }) => {
+  await page.route("**/api/news", (route) => route.fulfill({ json: { items: [
+    { title: "Atto sintetico di prova", date: "2026-12-09T12:00:00Z", link: "https://www.gazzettaufficiale.it/", description: "Test del feed" },
+  ] } }));
+  await page.goto("/");
+  await open(page, "News e aggiornamenti");
+  await expect(page.getByRole("link", { name: /Atto sintetico di prova/ })).toHaveAttribute("href", "https://www.gazzettaufficiale.it/");
+  await open(page, "Normativa");
+  await page.getByLabel("Cerca una fonte").fill("fatturazione");
+  await page.locator("summary").filter({ hasText: "Fatturazione delle operazioni" }).click();
+  await expect(page.getByRole("link", { name: "Apri su Normattiva" })).toBeVisible();
+});
+
+test("scadenze persistenti, esportazione ICS e ripristino del backup", async ({ page }) => {
+  await page.goto("/");
+  await signIn(page);
+  await open(page, "Scadenze");
+  await page.getByLabel("Scadenza", { exact: true }).fill("Adempimento sintetico");
+  await page.getByLabel("Data", { exact: true }).fill("2026-12-20");
+  await page.getByRole("button", { name: "Aggiungi scadenza" }).click();
+  await expect(page.getByText("Adempimento sintetico")).toBeVisible();
+  const [ics] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Esporta ICS con promemoria" }).click()]);
+  expect(ics.suggestedFilename()).toBe("scadenze.ics");
+  await page.getByRole("button", { name: "Impostazioni e accesso" }).click();
+  const [backup] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Esporta dati" }).click()]);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Cancella dati locali" }).click();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Importa backup" }).click()]);
+  await chooser.setFiles((await backup.path())!);
+  await expect(page.getByText("Importati 0 profili e 1 elementi.")).toBeVisible();
+  await open(page, "Scadenze");
+  await expect(page.getByText("Adempimento sintetico")).toBeVisible();
 });

@@ -4,18 +4,19 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type Rea
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowDownToLine, ArrowLeft, ArrowUp, BookOpen, BookOpenCheck, BriefcaseBusiness, Calculator, CalendarDays, Camera, ChartNoAxesCombined, Check, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, Copy, FileText, Files, FolderOpen, GraduationCap, House, Landmark, Layers3, LayoutGrid, LockKeyhole, LogOut, Menu, Mic, Moon, Newspaper, Paperclip, Plus, ReceiptText, Scale, Search, Settings2, SlidersHorizontal, Sparkles, Sun, Users, X } from "lucide-react";
-import { areas, examples, official, sectors } from "@/lib/catalog";
-import { context as profileSchema, profileFields, modes, type Context, type Profile } from "@/lib/contracts";
+import { areas, examples, official, references, sectors, type SourceReference } from "@/lib/catalog";
+import { backupSchema, context as profileSchema, profileFields, modes, type Context, type Profile } from "@/lib/contracts";
 import { anonymize, download, readAttachment, type Attachment } from "@/lib/files";
 import { formulas } from "@/lib/calculations";
 import { emptyProfile, useLocal, type Entry, type Panel, type Save } from "@/lib/local";
 import { Alert, Archive, Calculators, Calendar, Dashboard, Documents, Empty, Field, Learn, Procedures, Review, Section } from "./tools";
+import { News } from "./news";
 
 const icons = { book: BookOpen, receipt: ReceiptText, briefcase: BriefcaseBusiness, landmark: Landmark, layers: Layers3, scale: Scale, users: Users, files: Files, chart: ChartNoAxesCombined, calculator: Calculator, list: ClipboardList, calendar: CalendarDays, school: GraduationCap, news: Newspaper, folder: FolderOpen, sliders: SlidersHorizontal };
 type Area = typeof areas[number];
 type Mode = typeof modes[number];
-type Message = { role: "user" | "model"; text: string; mode: Mode };
-type AIStatus = { model: string; pausedUntil: string | null; keys: { state: string; at: string | null }[] };
+type Message = { role: "user" | "model"; text: string; mode: Mode; sources?: SourceReference[] };
+type AIStatus = { model: string; hostedDisabled: boolean; pausedUntil: string | null; keys: { state: string; at: string | null }[] };
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 type Speech = { start(): void; onresult: ((event: { results: { [key: number]: { [key: number]: { transcript: string } } } }) => void) | null; onerror: (() => void) | null; lang: string };
 const json = { "Content-Type": "application/json" };
@@ -65,27 +66,37 @@ function Profiles({ profiles, update, choose, ask, draft }: { profiles: Profile[
   </Section>;
 }
 
-function Sources({ news = false }: { news?: boolean }) {
+function Sources() {
   const [query, setQuery] = useState("");
   const sources = official.filter((item) => normal(item.join(" ")).includes(normal(query)));
-  return <Section title={news ? "News e aggiornamenti" : "Normativa"} description={news ? "Apri i portali degli enti per leggere gli aggiornamenti pubblicati." : "Cerca per ente o materia e verifica il testo applicabile sul portale ufficiale."}>
-    {news && <p className="notice">Il riepilogo automatico delle notizie è in sviluppo.</p>}
+  const acts = references.filter((item) => normal(item.title + " " + item.act + " " + item.body).includes(normal(query)));
+  return <Section title="Normativa" description="Cerca per ente o materia e verifica il testo applicabile sul portale ufficiale.">
     <div className="box stack"><Field label="Cerca una fonte"><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Per esempio: principi contabili"/></Field>
-      {sources.length ? sources.map(([label, description, url]) => <a className="source-row" key={label} href={url} target="_blank" rel="noreferrer"><span className="card-icon"><Landmark size={18}/></span><span><strong>{label}</strong><small>{description}</small></span><ChevronRight size={17}/></a>) : <Empty>Nessuna fonte trovata.</Empty>}
+      {acts.length > 0 && <><h2>Schede di consultazione</h2>{acts.map((item) => <details className="reference" key={item.title}>
+        <summary>{item.title}<small>{item.act}</small></summary><p>{item.body}</p><p className="help">{item.period} · Verifica del riferimento {item.checked}</p><a href={item.url} target="_blank" rel="noreferrer">Apri su {item.source}</a>
+      </details>)}</>}
+      {sources.length > 0 && <><h2>Portali ufficiali</h2>{sources.map(([label, description, url]) => <a className="source-row" key={label} href={url} target="_blank" rel="noreferrer"><span className="card-icon"><Landmark size={18}/></span><span><strong>{label}</strong><small>{description}</small></span><ChevronRight size={17}/></a>)}</>}
+      {!acts.length && !sources.length && <Empty>Nessuna fonte trovata.</Empty>}
     </div>
   </Section>;
 }
 
-function Custom({ save, launch, ask, items }: { save: Save; launch: (name: string) => void; ask: () => void; items: Entry[] }) {
-  const [name, setName] = useState("");
-  const [tool, setTool] = useState("IVA");
+function Custom({ save, launch, ask, items, draft, update }: { save: Save; launch: (name: string) => void; ask: () => void; items: Entry[]; draft: { name: string; formula: string } | null; update: (entry: Entry) => void }) {
+  const [name, setName] = useState(draft?.name ?? "");
+  const [tool, setTool] = useState(draft?.formula ?? "IVA");
+  const [editing, setEditing] = useState<Entry | null>(null);
   return <Section title="Crea nuovo strumento" description="Salva un collegamento personale a un simulatore con formula verificata.">
-    <form className="box stack" onSubmit={(event) => { event.preventDefault(); if (!name.trim()) return; save({ title: name.trim(), kind: "Strumento", tool, body: formulas[tool].formula }); setName(""); }}>
+    <form className="box stack" onSubmit={(event) => {
+      event.preventDefault(); if (!name.trim()) return;
+      const item = { title: name.trim(), tool, body: formulas[tool].formula };
+      if (editing) update({ ...editing, ...item }); else save({ ...item, kind: "Strumento" });
+      setName(""); setEditing(null);
+    }}>
       <Field label="Nome dello strumento"><input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} required/></Field>
       <Field label="Formula di base"><select value={tool} onChange={(event) => setTool(event.target.value)}>{Object.keys(formulas).map((item) => <option key={item}>{item}</option>)}</select></Field>
-      <p className="formula">{formulas[tool].formula}</p><div className="actions"><button className="primary" type="submit">Aggiungi alla homepage</button><button className="secondary" type="button" onClick={ask}>Trova una formula con l’AI</button></div>
+      <p className="formula">{formulas[tool].formula}</p><div className="actions"><button className="primary" type="submit">{editing ? "Aggiorna strumento" : "Aggiungi alla homepage"}</button><button className="secondary" type="button" onClick={ask}>Descrivi uno strumento all’AI</button></div>
     </form>
-    {items.map((item) => <div className="box list-row" key={item.id}><div><strong>{item.title}</strong><span>{item.body}</span></div><button className="secondary" onClick={() => launch(item.tool!)}>Apri</button></div>)}
+    {items.map((item) => <div className="box list-row" key={item.id}><div><strong>{item.title}</strong><span>{item.body}</span></div><div className="actions"><button className="secondary" onClick={() => launch(item.tool!)}>Apri</button><button className="secondary" onClick={() => {setName(item.title); setTool(item.tool!); setEditing(item);}}>Modifica</button></div></div>)}
   </Section>;
 }
 
@@ -95,6 +106,7 @@ export default function Workspace() {
   const [entries, setEntries] = useLocal<Entry[]>("entries", []);
   const [dark, setDark] = useLocal("dark", false);
   const [panel, setPanel] = useState<Panel>("home");
+  const [ready, setReady] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [access, setAccess] = useState<boolean | null>(null);
   const [showLogin, setShowLogin] = useState(false);
@@ -121,22 +133,27 @@ export default function Workspace() {
   const [toast, setToast] = useState("");
   const [documentText, setDocumentText] = useState("");
   const [profileDraft, setProfileDraft] = useState<Context | null>(null);
+  const [procedureDraft, setProcedureDraft] = useState("");
+  const [toolDraft, setToolDraft] = useState<{ name: string; formula: string } | null>(null);
   const [simulator, setSimulator] = useState("IVA");
   const [sectorSearch, setSectorSearch] = useState("");
   const [newSector, setNewSector] = useState("");
   const composer = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const capture = useRef<HTMLInputElement>(null);
+  const backupInput = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | null>(null);
   const login = useRef<HTMLDialogElement>(null);
+  const sessionVersion = useRef(0);
   const active = signedIn ? profiles.find((item) => item.id === selected && !item.archived) : undefined;
   const scope = active?.id ?? "";
   const scoped = signedIn ? entries.filter((item) => item.scope === scope) : [];
   const searchResults = areas.filter((item) => query.trim() && normal(item.title + " " + item.description).includes(normal(query.trim())));
   const assistantOnline = online && status?.keys.some((key) => key.state === "Disponibile") && !status.pausedUntil;
-  const statusText = !online ? "Offline" : !signedIn ? "Accesso personale" : status?.pausedUntil ? "Quota in pausa" : assistantOnline ? "Gemini disponibile" : status?.keys.some((key) => key.state !== "Assente") ? "Gemini configurato" : "Gemini da configurare";
+  const statusText = !online ? "Offline" : !signedIn ? "Accesso personale" : status?.hostedDisabled ? "Gemini disattivato" : status?.pausedUntil ? "Quota in pausa" : assistantOnline ? "Gemini disponibile" : status?.keys.some((key) => key.state !== "Assente") ? "Gemini configurato" : "Gemini da configurare";
 
   useEffect(() => {
+    setReady(true);
     const controller = new AbortController();
     fetch("/api/session", { signal: controller.signal }).then((response) => response.json()).then((data) => {
       setSignedIn(data.signedIn === true); setAccess(data.configured === true);
@@ -183,7 +200,7 @@ export default function Workspace() {
     request.current?.abort(); request.current = null; setWorking(false); setMessages([]); setAttachment(null); setConsent(false); setError(""); setPrompt(""); setMode("Automatica"); setArea("");
   }
   function chooseProfile(id: string) {
-    if (selected !== id) { clearConversation(); setDocumentText(""); setSelected(id); }
+    if (selected !== id) { clearConversation(); setDocumentText(""); setProcedureDraft(""); setToolDraft(null); setSelected(id); }
   }
   function navigate(next: Panel) {
     setMenu(false); setSearchOpen(false); setQuery("");
@@ -210,7 +227,8 @@ export default function Workspace() {
   function updateEntry(entry: Entry) { if (signedIn && entry.scope === scope) setEntries((items) => items.map((item) => item.id === entry.id ? entry : item)); }
   function removeEntry(id: string) { if (signedIn) setEntries((items) => items.filter((item) => item.id !== id || item.scope !== scope)); }
   function resetPrivate() {
-    clearConversation(); setSignedIn(false); setStatus(null); setPanel("home"); setDocumentText(""); setProfileDraft(null);
+    sessionVersion.current++;
+    clearConversation(); setSignedIn(false); setStatus(null); setPanel("home"); setDocumentText(""); setProfileDraft(null); setProcedureDraft(""); setToolDraft(null);
   }
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -279,12 +297,12 @@ export default function Workspace() {
     try {
       const response = await fetch("/api/ai", {
         method: "POST", headers: json, signal: controller.signal,
-        body: JSON.stringify({ prompt: value, context: active ?? null, area, mode, consent: true, history: messages.slice(-6).map(({role, text}) => ({ role, text: text.slice(0, 3500) })), excerpt: attachment?.excerpt, media: attachment?.media }),
+        body: JSON.stringify({ prompt: mode === "Configurazione strumento" ? value.slice(0, 6500) + "\nFormule disponibili: " + Object.keys(formulas).join(", ") : value, context: active ?? null, area, mode, consent: true, history: messages.slice(-6).map(({role, text}) => ({ role, text: text.slice(0, 3500) })), excerpt: attachment?.excerpt, media: attachment?.media }),
       });
       const data = await response.json();
       if (response.status === 401) { setSignedIn(false); setStatus(null); setShowLogin(true); return; }
       if (!response.ok) { if (data.model) setStatus(data); setError(data.error ?? "Richiesta non riuscita."); return; }
-      setMessages((old) => [...old, { role: "user", text: value, mode }, { role: "model", text: data.text, mode }]);
+      setMessages((old) => [...old, { role: "user", text: value, mode }, { role: "model", text: data.text, mode, sources: data.sources }]);
       setPrompt(""); setConsent(false); setAttachment(null);
       void fetch("/api/ai").then((result) => result.json()).then((result) => {if (result.model) setStatus(result);}).catch(() => undefined);
     } catch {
@@ -304,6 +322,40 @@ export default function Workspace() {
       setProfileDraft(result); navigate("profiles");
     } catch { setToast("Profilo incompleto. Chiedi all’assistente di completare il formato."); }
   }
+  function draftTool(text: string) {
+    try {
+      const value = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+      if (typeof value.name !== "string" || !value.name.trim() || typeof value.formula !== "string" || !Object.hasOwn(formulas, value.formula)) throw new Error();
+      setToolDraft({ name: value.name.trim().slice(0, 100), formula: value.formula });
+      navigate("custom");
+    } catch { setToast("La proposta non corrisponde a un simulatore disponibile."); }
+  }
+  function draftProcedure(text: string) {
+    const steps = text.split("\n").flatMap((line) => {
+      const match = /^\s*(?:\d+[.)]|[-*]\s+\[[ xX]\])\s+(.+)$/.exec(line);
+      return match ? [match[1]] : [];
+    }).slice(0, 40);
+    if (!steps.length) { setToast("Chiedi passaggi numerati o una checklist per importarli."); return; }
+    setProcedureDraft(steps.join("\n").slice(0, 8000)); navigate("procedures");
+  }
+  async function restoreBackup(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !signedIn) return;
+    const version = sessionVersion.current;
+    try {
+      if (file.size > 2_500_000) throw new Error();
+      const backup = backupSchema.parse(JSON.parse(await file.text()));
+      if (version !== sessionVersion.current) return;
+      if (backup.entries.some((item) => item.kind === "Strumento" && !Object.hasOwn(formulas, item.tool ?? ""))) throw new Error();
+      const profileIds = new Set(profiles.map((item) => item.id));
+      const entryIds = new Set(entries.map((item) => item.id));
+      const newProfiles = backup.profiles.filter((item) => !profileIds.has(item.id));
+      const newEntries = backup.entries.filter((item) => !entryIds.has(item.id));
+      setProfiles([...profiles, ...newProfiles]); setEntries([...newEntries, ...entries]);
+      setToast(`Importati ${newProfiles.length} profili e ${newEntries.length} elementi.`);
+    } catch { setToast("Il file di backup non è compatibile o supera 2,5 MB."); }
+  }
 
 
   const nav = (link: typeof shortcuts[number]) => <button key={link.panel} className={"nav-link " + (panel === link.panel ? "current" : "")} onClick={() => { if (link.panel === "calculators") setSimulator("IVA"); navigate(link.panel); }} aria-current={panel === link.panel ? "page" : undefined}><link.Icon size={19} strokeWidth={1.8}/>{link.label}</button>;
@@ -315,11 +367,14 @@ export default function Workspace() {
           <div className="message-label">{item.role === "user" ? "Tu" : "Contabilità AI"}</div>
           {item.role === "user" ? <p className="plain">{item.text}</p> : <>
             <div className="rich"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ a: ({ children }) => <span>{children}</span>, img: () => null }}>{item.text}</ReactMarkdown></div>
+            {!!item.sources?.length && <div className="stack"><strong>Riferimenti di consultazione</strong>{item.sources.map((source) => <a className="source-row" key={source.url} href={source.url} target="_blank" rel="noreferrer"><span><strong>{source.act} · {source.source}</strong><small>{source.period} · Riferimento controllato il {source.checked}</small></span><ChevronRight size={17}/></a>)}</div>}
             <div className="actions"><button className="quiet" onClick={() => void copy(item.text)}><Copy size={15}/> Copia</button>
               <button className="quiet" onClick={() => download("risposta.md", item.text)}><ArrowDownToLine size={15}/> Esporta</button>
               <button className="quiet" onClick={() => save({ kind: "Risposta", title: messages[index - 1]?.text.slice(0, 95) || "Risposta AI", body: item.text })}>Archivia</button>
               <button className="quiet" onClick={() => {setDocumentText(item.text); navigate("documents");}}>Apri come bozza</button>
               {item.mode === "Definizione profilo" && <button className="quiet" onClick={() => draftProfile(item.text)}>Apri profilo proposto</button>}
+              {item.mode === "Configurazione strumento" && <button className="quiet" onClick={() => draftTool(item.text)}>Rivedi strumento proposto</button>}
+              {item.mode === "Procedura operativa" && <button className="quiet" onClick={() => draftProcedure(item.text)}>Apri come checklist</button>}
             </div></>}
         </article>)}
         <button className="quiet" onClick={clearConversation}><Plus size={16}/> Nuova conversazione</button>
@@ -359,14 +414,16 @@ export default function Workspace() {
     <div className="box stack"><h2>Sistema AI</h2><div className="result-row"><span>Stato</span><strong>{statusText}</strong></div><div className="result-row"><span>Modello</span><strong>{status?.model ?? "—"}</strong></div>
       {status?.keys.map((key, index) => <div className="result-row" key={index}><span>{["Chiave principale","Riserva 1","Riserva 2"][index]}</span><div><strong>{key.state}</strong>{key.at && <small className="key-date">Ultimo controllo {new Date(key.at).toLocaleString("it-IT")}</small>}</div></div>)}
       {status?.pausedUntil && <p className="notice">Pausa fino alle {new Date(status.pausedUntil).toLocaleTimeString("it-IT")}.</p>}
-      <Alert>{checkError}</Alert><button className="primary" disabled={!online || checking} onClick={() => void verify()}>{checking ? "Verifica in corso…" : "Verifica la connessione"}</button>
+      {status?.hostedDisabled && <p className="notice">Gemini è disponibile con una configurazione locale. La versione online richiede un progetto Gemini conforme alle condizioni applicabili.</p>}
+      <Alert>{checkError}</Alert><button className="primary" disabled={!online || checking || status?.hostedDisabled} onClick={() => void verify()}>{checking ? "Verifica in corso…" : "Verifica la connessione"}</button>
     </div>
     <div className="box stack"><h2>Aspetto e installazione</h2><div className="actions"><button className="secondary" onClick={() => setDark(!dark)}>{dark ? <Sun size={16}/> : <Moon size={16}/>} {dark ? "Modalità chiara" : "Modalità scura"}</button>
       {install && <button className="secondary" onClick={async () => {await install.prompt(); await install.userChoice; setInstall(null);}}>Installa l’app</button>}</div>
       <p className="help">Se supportato, usa l’opzione di installazione del browser. Su iPhone, apri il menu Condividi di Safari e scegli Aggiungi alla schermata Home.</p>
     </div>
     <div className="box stack"><h2>Accesso e dati locali</h2><p className="help">Profili e archivi sono memorizzati nel browser di questo dispositivo. Usa un profilo browser personale.</p>
-      {signedIn ? <div className="actions"><button className="secondary" onClick={() => download("backup-contabilita-ai.json", JSON.stringify({ profiles, entries }, null, 2), "application/json")}>Esporta dati</button>
+      {signedIn ? <div className="actions"><button className="secondary" onClick={() => download("backup-contabilita-ai.json", JSON.stringify({ version: 1, profiles, entries }, null, 2), "application/json")}>Esporta dati</button>
+        <button className="secondary" onClick={() => backupInput.current?.click()}>Importa backup</button>
         <button className="secondary" onClick={() => { if (window.confirm("Eliminare profili e archivio da questo browser?")) { clearConversation(); setProfiles([]); setEntries([]); setSelected(""); setDocumentText(""); setProfileDraft(null); setToast("Dati locali eliminati."); } }}>Cancella dati locali</button>
         <button className="secondary" onClick={() => void signOut()}><LogOut size={15}/> Esci</button></div> : <button className="primary" onClick={() => {setTarget("settings");setShowLogin(true);}}>Accedi</button>}
     </div>
@@ -393,19 +450,19 @@ export default function Workspace() {
       setProfiles(items);
     }} choose={chooseProfile} draft={profileDraft} ask={() => ask("Crea un profilo operativo a partire da questa descrizione: ", "Definizione profilo")}/>; break;
     case "sources": content = <Sources/>; break;
-    case "news": content = <Sources news/>; break;
+    case "news": content = <News/>; break;
     case "sectors": content = sectorPanel; break;
     case "calculators": content = <Calculators key={simulator} initial={simulator} save={save}/>; break;
     case "review": content = <Review ask={(value) => ask(value, "Controlla e verifica")}/>; break;
     case "dashboard": content = <Dashboard key={scope} save={save} initial={/comun|pubblic|ente locale/i.test(active?.subject ?? "") ? "Ente pubblico" : /famigli|privat/i.test(active?.subject ?? "") ? "Famiglia" : "Impresa"}/>; break;
     case "documents": content = <Documents key={scope} initial={documentText} save={save} attach={() => fileInput.current?.click()} ask={(value) => ask(value, "Bozza di documento")} online={online}/>; break;
-    case "procedures": content = <Procedures key={scope} items={scoped.filter((item) => item.kind === "Procedura")} save={save} update={updateEntry} remove={removeEntry} ask={() => ask("Crea una procedura pratica con checklist per questa attività: ", "Procedura operativa")}/>; break;
+    case "procedures": content = <Procedures key={scope} initial={procedureDraft} items={scoped.filter((item) => item.kind === "Procedura")} save={save} update={updateEntry} remove={removeEntry} ask={() => ask("Crea una procedura pratica con checklist per questa attività: ", "Procedura operativa")}/>; break;
     case "calendar": content = <Calendar key={scope} items={scoped.filter((item) => item.kind === "Scadenza")} save={save} remove={removeEntry}/>; break;
     case "learn": content = <Learn ask={(value) => ask(value, "Formazione")}/>; break;
     case "archive": content = <Archive key={scope} items={scoped} save={save} update={updateEntry} remove={removeEntry} open={(item) => {
       if (item.kind === "Bozza") { setDocumentText(item.body); navigate("documents"); } else launch(item.tool || "IVA");
     }}/>; break;
-    case "custom": content = <Custom key={scope} items={scoped.filter((item) => item.kind === "Strumento")} save={save} launch={launch} ask={() => ask("Suggerisci quale formula di base usare per questo strumento: ", "Calcolo")}/>; break;
+    case "custom": content = <Custom key={scope} draft={toolDraft} update={updateEntry} items={scoped.filter((item) => item.kind === "Strumento")} save={save} launch={launch} ask={() => ask("Vorrei uno strumento che mi aiuti a ", "Configurazione strumento")}/>; break;
     default: content = home;
   }
   const sidebar = <><div className="brand"><span className="brand-icon"><BookOpenCheck size={23} strokeWidth={1.7}/></span><span>CONTABILITÀ <b>AI</b><small>Spazio di lavoro</small></span></div>
@@ -418,7 +475,7 @@ export default function Workspace() {
     <div className="side-profile"><span className="avatar">{(active?.name || "SP").slice(0, 2).toUpperCase()}</span><div><strong>{active?.name || "Spazio personale"}</strong><small>{signedIn ? "Sessione attiva" : "Contabilità AI"}</small></div></div>
   </div></>;
 
-  return <div className="app-shell">
+  return <div className="app-shell" data-ready={ready}>
     <a className="skip" href="#main">Vai al contenuto</a>
     {menu && <button className="veil" aria-label="Chiudi menu" onClick={() => setMenu(false)}/>}
     <aside className={"sidebar " + (menu ? "expanded" : "")} aria-label="Navigazione principale">{sidebar}</aside>
@@ -451,6 +508,7 @@ export default function Workspace() {
     </div>
     <input ref={fileInput} type="file" hidden accept=".pdf,.docx,.xlsx,.csv,.xml,.txt,.jpg,.jpeg,.png" onChange={(event) => void attach(event)}/>
     <input ref={capture} type="file" hidden accept="image/jpeg,image/png" capture="environment" onChange={(event) => void attach(event)}/>
+    <input ref={backupInput} type="file" hidden accept=".json,application/json" onChange={(event) => void restoreBackup(event)}/>
     <dialog ref={login} onCancel={() => {setShowLogin(false);setLoginError("");}} className="login">
       <div className="login-head"><span className="card-icon"><LockKeyhole size={19}/></span><button className="icon-btn" aria-label="Chiudi accesso" onClick={() => {setShowLogin(false);setLoginError("");}}><X size={20}/></button></div>
       <h2>Accedi al tuo spazio</h2><p>Inserisci il codice personale per usare Gemini e l’archivio.</p>

@@ -45,6 +45,31 @@ export const formulas: Record<string, Formula> = {
     ([units, price, discount, rate]) => { if (discount.gt(100)) throw new Error("Lo sconto va da 0 a 100%."); const base = money(units.mul(price).mul(new D(1).minus(percent(discount)))); const vat = money(base.mul(percent(rate))); return [["Imponibile (€)", base], ["IVA (€)", vat], ["Totale (€)", base.plus(vat)]]; }),
   "Valore rimanenze": template([["Unità", "100"], ["Costo unitario (€)", "12"]], "Valore = unità × costo unitario", "Ipotizza un unico costo unitario. Esclude svalutazioni e stratificazione dei costi.",
     ([units, cost]) => [["Valore (€)", units.mul(cost)]]),
+  "Redditività": template([["Ricavi (€)", "150000"], ["Costi operativi (€)", "110000"], ["Ammortamenti inclusi nei costi (€)", "10000"], ["Capitale investito (€)", "200000"], ["Patrimonio netto (€)", "100000"], ["Risultato netto positivo (€)", "21000"]], "EBIT = ricavi − costi operativi · EBITDA = EBIT + ammortamenti · ROI = EBIT / capitale · ROE = netto / patrimonio · ROS = EBIT / ricavi", "I costi operativi comprendono gli ammortamenti. Usa valori omogenei e patrimonio positivo. Per un risultato netto in perdita serve un calcolo separato.",
+    ([revenue, cost, depreciation, capital, equity, net]) => {
+      if (depreciation.gt(cost)) throw new Error("Gli ammortamenti devono rientrare nei costi operativi.");
+      const ebit = revenue.minus(cost);
+      return [["EBIT (€)", ebit], ["EBITDA (€)", ebit.plus(depreciation)], ["ROI (%)", divide(ebit, capital).mul(100)], ["ROE (%)", divide(net, equity).mul(100)], ["ROS (%)", divide(ebit, revenue).mul(100)]];
+    }),
+  "Costo del personale": template([["Retribuzione lorda (€)", "26000"], ["Oneri del datore (€)", "9000"], ["Accantonamenti (€)", "1900"], ["Altri costi (€)", "1200"], ["Ore del periodo", "1700"]], "Costo = retribuzione + oneri + accantonamenti + altri costi", "Inserisci oneri e accantonamenti già determinati per lo stesso periodo e contratto.",
+    ([gross, contributions, accrual, other, hours]) => { const total = gross.plus(contributions).plus(accrual).plus(other); return [["Costo totale (€)", total], ["Costo orario (€)", divide(total, hours)]]; }),
+  "Confronto tra regimi": template([["Ricavi comuni (€)", "30000"], ["Costi effettivi comuni (€)", "5000"], ["Imposte e contributi A (€)", "4500"], ["Imposte e contributi B (€)", "5100"]], "Residuo = ricavi − costi effettivi − imposte e contributi", "Inserisci importi già verificati per lo stesso caso. La simulazione non determina aliquote o requisiti di accesso.",
+    ([revenue, cost, a, b]) => [["Residuo A (€)", revenue.minus(cost).minus(a)], ["Residuo B (€)", revenue.minus(cost).minus(b)], ["Differenza A − B (€)", b.minus(a)]]),
+  "Investimento produttivo": template([["Esborso iniziale (€)", "25000"], ["Flusso netto annuo (€)", "6800"], ["Anni", "5"], ["Tasso di attualizzazione (%)", "6"]], "VAN = somma dei flussi annui attualizzati − esborso iniziale", "Ipotizza flussi positivi costanti incassati a fine anno. Nessun valore terminale.",
+    ([cost, cash, years, rate]) => {
+      if (!years.isInteger() || years.lt(1) || years.gt(100)) throw new Error("Inserisci da 1 a 100 anni interi.");
+      const r = percent(rate);
+      const present = r.isZero() ? cash.mul(years) : cash.mul(new D(1).minus(r.plus(1).pow(years.neg()))).div(r);
+      return [["Valore attuale dei flussi (€)", present], ["VAN (€)", present.minus(cost)]];
+    }),
+  "Acquisto o leasing": template([["Costo acquisto (€)", "25000"], ["Anticipo (€)", "3000"], ["Canone mensile (€)", "490"], ["Numero di canoni", "48"], ["Riscatto (€)", "2000"]], "Costo leasing nominale = anticipo + canone × numero di canoni + riscatto", "Confronto nominale che esclude attualizzazione, interessi dell’acquisto, trattamento fiscale e valore residuo.",
+    ([purchase, deposit, fee, months, redemption]) => {
+      if (!months.isInteger() || months.lt(1)) throw new Error("Inserisci un numero positivo di canoni interi.");
+      const lease = deposit.plus(fee.mul(months)).plus(redemption);
+      return [["Leasing (€)", lease], ["Leasing − acquisto (€)", lease.minus(purchase)]];
+    }),
+  "Rendimento immobiliare": template([["Investimento complessivo (€)", "180000"], ["Canoni annui effettivi (€)", "10800"], ["Costi annui (€)", "2300"]], "Rendimento netto operativo = (canoni − costi) / investimento × 100", "Indica i canoni effettivi del periodo. Il rendimento esclude finanziamento e imposte salvo che siano inclusi nei costi.",
+    ([investment, rent, cost]) => [["Risultato annuo (€)", rent.minus(cost)], ["Rendimento (%)", divide(rent.minus(cost), investment).mul(100)]]),
 };
 
 export function parseNumber(value: string) {
@@ -75,4 +100,7 @@ export function journal(lines: JournalLine[]) {
   return { debit: debit.toFixed(2), credit: credit.toFixed(2), difference: debit.minus(credit).toFixed(2), balanced: debit.eq(credit) };
 }
 
-export const euro = (value: string | number) => new Intl.NumberFormat("it-IT", { maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(Number(value));
+export function euro(value: string | number) {
+  const [whole, cents] = new D(value).toFixed(2).split(".");
+  return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + cents;
+}

@@ -141,6 +141,10 @@ main { max-width: 1330px; margin: auto; padding: 26px 35px 0; }
 .source-row { text-decoration: none; border-radius: 5px; }
 .source-row > span:nth-child(2) { flex: 1; }
 .source-row:hover { background: var(--bg); }
+.reference { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; }
+.reference summary { cursor: pointer; color: var(--green); font-weight: 700; }
+.reference small { display: block; color: var(--muted); font-weight: 500; }
+.reference p, .reference a { display: block; margin-top: 6px; }
 .alert, .notice, .empty { color: var(--muted); background: var(--soft); border-radius: 8px; padding: 10px 12px; font-size: .9rem; }
 .alert { color: var(--warning); background: var(--warning-bg); }
 .journal-row { display: grid; grid-template-columns: minmax(105px, 2fr) minmax(50px, 1fr) minmax(50px, 1fr) 34px; gap: 8px; align-items: end; }
@@ -159,6 +163,9 @@ th, td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--lin
 .steps { margin: 0; padding-left: 24px; }
 .steps li { padding: 4px 0; }
 .steps label { display: flex; gap: 8px; align-items: baseline; }
+.flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; margin: 0; padding: 0; counter-reset: flow; list-style: none; }
+.flow li { counter-increment: flow; border-radius: 8px; background: var(--soft); color: var(--green); padding: 9px; font-size: .88rem; font-weight: 650; }
+.flow li::before { content: counter(flow) ". "; }
 progress { width: 100%; height: 12px; accent-color: var(--green); }
 input[type="checkbox"] { accent-color: #255645; }
 .month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }

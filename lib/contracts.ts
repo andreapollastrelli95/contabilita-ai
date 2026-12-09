@@ -19,7 +19,7 @@ export type Profile = Context & { id: string; archived: boolean };
 export const modes = [
   "Automatica", "Risposta rapida", "Spiegazione approfondita", "Procedura operativa", "Tabella comparativa",
   "Schema visivo", "Mappa mentale", "Calcolo", "Simulazione", "Analisi documentale",
-  "Dashboard", "Verifica normativa", "Formazione", "Controlla e verifica", "Bozza di documento", "Definizione profilo",
+  "Dashboard", "Verifica normativa", "Formazione", "Controlla e verifica", "Bozza di documento", "Definizione profilo", "Configurazione strumento",
 ] as const;
 
 export const mediaTypes = ["application/pdf", "image/jpeg", "image/png"] as const;
@@ -34,3 +34,24 @@ export const requestSchema = z.object({
   area: z.string().max(100).default(""),
 });
 export type AIRequest = z.infer<typeof requestSchema>;
+
+const recordKinds = ["Risposta", "Appunto", "Procedura", "Scadenza", "Bozza", "Simulazione", "Settore", "Strumento", "Dashboard"] as const;
+export const backupSchema = z.object({
+  version: z.literal(1).optional(),
+  profiles: z.array(context.extend({ id: z.uuid(), archived: z.boolean() })).max(250),
+  entries: z.array(z.object({
+    id: z.uuid(), title: z.string().min(1).max(255), body: z.string().max(80_000),
+    kind: z.enum(recordKinds), scope: z.union([z.literal(""), z.uuid()]), date: z.iso.datetime(),
+    steps: z.array(z.object({ label: z.string().max(8000), done: z.boolean() })).max(40).optional(),
+    due: z.iso.date().optional(), tag: z.string().max(100).optional(),
+    folder: z.string().max(100).optional(), tool: z.string().max(100).optional(),
+  })).max(2500),
+}).superRefine(({ profiles, entries }, ctx) => {
+  const profileIds = new Set(profiles.map((profile) => profile.id));
+  if (profileIds.size !== profiles.length || new Set(entries.map((entry) => entry.id)).size !== entries.length) {
+    ctx.addIssue({ code: "custom", message: "Il backup contiene duplicati." });
+  }
+  if (entries.some((entry) => entry.scope && !profileIds.has(entry.scope))) {
+    ctx.addIssue({ code: "custom", message: "Il backup contiene un profilo non riconosciuto." });
+  }
+});

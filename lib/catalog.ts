@@ -35,6 +35,43 @@ export const official = [
   ["ISTAT", "Statistiche e classificazione ATECO", "https://www.istat.it/"],
 ] as const;
 
+export const references = [
+  {
+    title: "Fatturazione delle operazioni",
+    keywords: /\b(fattur\w*|dpr\s*633|art(?:icolo)?\.?\s*21)\b/i,
+    act: "D.P.R. 26 ottobre 1972, n. 633 · art. 21",
+    source: "Normattiva", checked: "9 dicembre 2026",
+    period: "Versione dal 21 aprile al 31 dicembre 2026",
+    body: "Consulta le indicazioni richieste in fattura e le regole di emissione. Verifica prima la data dell’operazione, il soggetto che emette il documento e l’eventuale applicazione di una disciplina particolare.",
+    url: "https://www.normattiva.it/atto/caricaDettaglioAtto?atto.articolo.numero=21&atto.articolo.sottoArticolo=1&atto.articolo.tipoArticolo=0&atto.codiceRedazionale=072U0633&atto.dataPubblicazioneGazzetta=1972-11-11",
+  },
+  {
+    title: "Scritture contabili dell’impresa",
+    keywords: /\b(2214|libro giornale|libro degli inventari|libri obbligatori)\b/i,
+    act: "Codice civile · art. 2214",
+    source: "Normattiva", checked: "9 dicembre 2026",
+    period: "Testo del Codice civile consultato al 18 gennaio 2026",
+    body: "Per individuare i libri obbligatori, verifica la natura commerciale dell’impresa e l’eventuale qualifica di piccolo imprenditore. Il testo consultato è una versione storica.",
+    url: "https://www.normattiva.it/eli/id/1942/04/04/042U0262/CONSOLIDATED/20260118",
+  },
+  {
+    title: "Armonizzazione contabile degli enti territoriali",
+    keywords: /\b(118\/2011|contabilit\w* armonizzat\w*|bilanci\w* (?:comunal\w*|regionale))\b/i,
+    act: "D.Lgs. 23 giugno 2011, n. 118",
+    source: "Gazzetta Ufficiale", checked: "9 dicembre 2026",
+    period: "Pubblicazione originale del 26 luglio 2011",
+    body: "Per inquadrare bilanci e schemi di un ente territoriale, identifica il tipo di ente e verifica gli allegati e le modifiche applicabili all’esercizio.",
+    url: "https://www.gazzettaufficiale.it/eli/id/2011/07/26/011G0160/sg",
+  },
+] as const;
+
+export type SourceReference = Omit<typeof references[number], "keywords" | "body">;
+
+export function referenceContext(query: string) {
+  const plain = query.normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  return references.filter((item) => item.keywords.test(plain)).map(({ keywords: _keywords, ...item }) => item);
+}
+
 export const sectors = ["Commercio","Grande distribuzione","Industria","Manifattura","Artigianato","Stampa 3D","Edilizia","Immobiliare","Agricoltura","Ristorazione","Turismo","Alberghi","Trasporti","Logistica","E-commerce","Marketplace","Informatica","Software","SaaS","Servizi professionali","Sanità","Farmacie","Assicurazioni","Banche","Energia","Telecomunicazioni","Istruzione","Terzo settore","Cooperative","Attività internazionali"];
 
 export const examples = [

@@ -4,26 +4,25 @@ Assistente personale per studiare contabilità e fiscalità e svolgere attività
 
 ## Applicazione
 
-Pubblicazione in verifica.
+[Apri CONTABILITÀ AI](https://contabilita-ai.vercel.app)
 
 ## Funzionalità disponibili
 
 - ✅ Area di lavoro con ricerca, temi chiaro e scuro e configurazione PWA.
 - ✅ Simulatori, controllo Dare/Avere, grafico mensile, checklist, scadenze ed editor di bozze.
-- ✅ Profili e archivio nel browser. Esportazione di dati, bozze e calendario.
-- ✅ Collegamenti a fonti ufficiali e primi strumenti di formazione.
+- ✅ Profili, archivio e backup nel browser. Esportazione di dati, bozze e calendario.
+- ✅ Portali ufficiali, prime schede normative, bollettino della Gazzetta Ufficiale e strumenti di formazione.
 
 ## Funzionalità in sviluppo
 
-- 🟡 Assistente Gemini, analisi documentale e strumenti generati dall’AI.
-- 🟡 Consultazione normativa, dashboard di settore e contenuti formativi.
+- 🟡 Assistente Gemini e analisi documentale. Gemini è disattivato nella versione online.
+- 🟡 Ricerca nelle fonti normative, dashboard di settore e strumenti personalizzati.
 
 ## Funzionalità da sviluppare
 
-- ⬜ Ricerca normativa verificata e notizie automatiche.
-- ⬜ Sincronizzazione privata tra dispositivi, backup con ripristino e percorsi formativi completi.
-- ⬜ Simulatori fiscali avanzati e scadenzario ufficiale per profilo.
+- ⬜ Verifica normativa estesa, calendario ufficiale per profilo e simulazioni fiscali avanzate.
+- ⬜ Sincronizzazione privata tra dispositivi e percorsi formativi completi.
 
-**Completamento indicativo** 50%
+**Completamento indicativo** 55%
 
 **Ultimo aggiornamento** 9 dicembre 2026

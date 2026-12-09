@@ -163,9 +163,9 @@ const examples: Record<string, string[]> = {
   "Verificare una busta paga": ["Controlla periodo e dati contrattuali", "Confronta presenze e voci retributive", "Riconcilia contributi, trattenute e netto", "Raccogli le anomalie da verificare"],
 };
 
-export function Procedures({ items, save, update, remove, ask }: { items: Entry[]; save: Save; update: (entry: Entry) => void; remove: (id: string) => void; ask: () => void }) {
+export function Procedures({ items, save, update, remove, ask, initial }: { items: Entry[]; save: Save; update: (entry: Entry) => void; remove: (id: string) => void; ask: () => void; initial: string }) {
   const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
+  const [body, setBody] = useState(initial);
   const [editing, setEditing] = useState<Entry | null>(null);
   return <Section title="Procedure operative" description="Costruisci checklist e segui l’avanzamento delle attività.">
     <form className="box stack" onSubmit={(event) => {
@@ -244,6 +244,16 @@ export function Learn({ ask }: { ask: (prompt: string) => void }) {
   const [topic, setTopic] = useState("Partita doppia");
   const [answer, setAnswer] = useState("");
   const [flipped, setFlipped] = useState(false);
+  const [term, setTerm] = useState("");
+  const glossary = [
+    ["Dare", "Colonna sinistra di un conto in partita doppia. Il significato dell’aumento dipende dal tipo di conto."],
+    ["Avere", "Colonna destra di un conto. Ogni registrazione in partita doppia ha totali Dare e Avere uguali."],
+    ["Competenza economica", "Attribuzione dei costi e dei ricavi all’esercizio a cui si riferiscono."],
+    ["Imponibile", "Base su cui si applica un’imposta, determinata secondo la disciplina pertinente."],
+    ["Liquidità", "Disponibilità immediata di mezzi di pagamento, come cassa e saldi bancari disponibili."],
+    ["Margine di contribuzione", "Differenza tra ricavi e costi variabili. Contribuisce alla copertura dei costi fissi."],
+    ["Riconciliazione bancaria", "Confronto tra movimenti contabili e bancari per spiegare le differenze di periodo o di rilevazione."],
+  ];
   return <Section title="Impara" description="Scegli un argomento e il tuo livello per costruire una lezione.">
     <form className="box form-grid" onSubmit={(event) => { event.preventDefault(); ask("Crea una lezione di livello " + level + " su " + topic + " con un caso pratico, un quiz e una mappa concettuale testuale."); }}>
       <Field label="Argomento"><input value={topic} onChange={(event) => setTopic(event.target.value)} required maxLength={200}/></Field>
@@ -254,6 +264,13 @@ export function Learn({ ask }: { ask: (prompt: string) => void }) {
       {["Merci c/acquisti","Banca c/c"].map((value) => <button className={answer === value ? "chip selected" : "chip"} key={value} onClick={() => setAnswer(value)}>{value}</button>)}
       {answer && <p className={answer === "Banca c/c" ? "notice" : "alert"}>{answer === "Banca c/c" ? "Corretto. L’uscita riduce la disponibilità bancaria." : "Riprova. Il costo di acquisto si rileva in Dare."}</p>}
     </div><div className="box stack"><h2>Flashcard · Competenza</h2><p>{flipped ? "Attribuisce costi e ricavi all’esercizio a cui si riferiscono, indipendentemente da quando si paga o si incassa." : "Che cosa indica la competenza economica?"}</p><button className="secondary" onClick={() => setFlipped(!flipped)}>{flipped ? "Mostra la domanda" : "Mostra la definizione"}</button></div></div>
+    <div className="box stack"><h2>Dalla fattura alla scrittura</h2>
+      <ol className="flow"><li>Verifica il documento</li><li>Individua i conti</li><li>Assegna Dare e Avere</li><li>Controlla i totali</li></ol>
+    </div>
+    <div className="box stack"><h2>Glossario</h2><Field label="Cerca una definizione"><input type="search" value={term} onChange={(event) => setTerm(event.target.value)} /></Field>
+      {glossary.filter(([label]) => label.toLowerCase().includes(term.trim().toLowerCase())).map(([label, definition]) => <details className="reference" key={label}><summary>{label}</summary><p>{definition}</p></details>)}
+      {!glossary.some(([label]) => label.toLowerCase().includes(term.trim().toLowerCase())) && <Empty>Nessuna definizione per questa ricerca.</Empty>}
+    </div>
   </Section>;
 }
 
