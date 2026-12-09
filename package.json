@@ -4,6 +4,7 @@
   "scripts": {
     "test": "tsx --test tests/*.test.ts",
     "dev": "next dev",
+    "personal": "node scripts/start-personal.mjs",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",

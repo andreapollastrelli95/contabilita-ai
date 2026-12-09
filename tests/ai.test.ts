@@ -29,6 +29,12 @@ test("una chiave, fallimento esplicito, retry e blocco quota", async (t) => {
     replies.push(new Response(null, { status: 503 }), ok());
     await ai.generate(input);
     assert.deepEqual(keys.splice(0), ["synthetic-primary", "synthetic-primary"]);
+    replies.push(Response.json({ error: { details: [{ reason: "API_KEY_INVALID" }] } }, { status: 400 }));
+    await assert.rejects(() => ai.generate(input, "synthetic.personal"), { kind: "auth" });
+    assert.deepEqual(keys.splice(0), ["synthetic.personal"]);
+    replies.push(ok());
+    await ai.generate(input, "synthetic.personal");
+    assert.deepEqual(keys.splice(0), ["synthetic.personal"]);
     replies.push(new Response(null, { status: 429 }));
     await assert.rejects(() => ai.generate(input), { kind: "quota" });
     await assert.rejects(() => ai.generate(input), { kind: "quota" });

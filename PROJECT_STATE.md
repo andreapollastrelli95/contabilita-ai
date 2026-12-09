@@ -4,9 +4,11 @@
 
 - Next.js App Router, TypeScript, React, CSS, Lucide, Recharts, Zod e Decimal.js. Node 24.
 - Da clone pulito: `npm ci`, copia `.env.example` come `.env.local`, compila le variabili necessarie e avvia con `npm run dev`.
+- Per uso personale avvia `npm run personal` oppure `Avvia CONTABILITA AI.cmd` su Windows. Il server ascolta solo su `127.0.0.1:3211`. Accedi e vai in Impostazioni → Sistema AI. Il launcher usa il fallback SWC se presente su Windows ARM.
 - `app/` contiene layout, manifest e API. `components/` contiene l’interfaccia. `lib/` contiene contratti, motori e cataloghi. `public/` contiene icone e service worker. `tests/` contiene verifiche automatiche.
 - Accesso personale con `APP_ACCESS_KEY` di almeno 24 caratteri e `APP_SESSION_SECRET` di almeno 32. Usa valori casuali e conservali fuori da Git. Cookie firmato a durata limitata. Quote applicative e stato Gemini sono in memoria per istanza.
 - `GEMINI_API_KEY_PRIMARY` e riserve sono lato server. `GEMINI_MODEL` è configurabile, predefinito `gemini-3.1-flash-lite`. Su Vercel il traffico Gemini resta disattivato finché `GEMINI_HOSTED_ENABLED` non è impostata esplicitamente a `true` con un progetto conforme. Google richiede Paid Services se il client API è reso disponibile a utenti nel SEE, in Svizzera o nel Regno Unito. Riferimenti ufficiali: https://aistudio.google.com/docs/terms e https://aistudio.google.com/docs/rate-limits.
+- La chiave personale inserita nell’app locale ha precedenza per la sessione corrente. È cifrata in un cookie HttpOnly vincolato alla sessione e rimovibile dalle impostazioni. Il server accetta questa configurazione solo in modalità personale su loopback. La chiave non entra nei backup o in localStorage. Il sito online rimanda alla copia locale.
 - Vercel Hobby è riservato all’uso personale non commerciale. Il progetto è destinato a un’anteprima personale.
 
 ## Implementato

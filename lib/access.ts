@@ -26,11 +26,15 @@ export function sameOrigin(request: NextRequest) {
   return origin === request.nextUrl.origin || (site === "same-origin" && origin !== "null");
 }
 
-export function authenticated(request: NextRequest) {
+export function authenticatedSession(request: NextRequest) {
   const token = request.cookies.get(cookie)?.value;
-  if (!accessConfigured() || !token || !/^\d{10}\.[\w-]{24}\.[\w-]{43}$/.test(token)) return false;
+  if (!accessConfigured() || !token || !/^\d{10}\.[\w-]{24}\.[\w-]{43}$/.test(token)) return null;
   const [expires, nonce, signature] = token.split(".");
-  return Number(expires) > Date.now() / 1000 && equal(signature, sign(expires + "." + nonce));
+  return Number(expires) > Date.now() / 1000 && equal(signature, sign(expires + "." + nonce)) ? token : null;
+}
+
+export function authenticated(request: NextRequest) {
+  return authenticatedSession(request) !== null;
 }
 
 export function privateJson(value: unknown, status = 200) {
@@ -46,6 +50,7 @@ export function setSession(request: NextRequest, key: string | null) {
     path: "/", httpOnly: true, sameSite: "strict", secure: request.nextUrl.protocol === "https:" || process.env.VERCEL === "1",
     maxAge: key === null ? 0 : lifetime,
   });
+  if (key === null) response.cookies.set("contabilita_gemini", "", { path: "/api/ai", maxAge: 0 });
   return response;
 }
 

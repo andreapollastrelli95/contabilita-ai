@@ -16,7 +16,8 @@ const icons = { book: BookOpen, receipt: ReceiptText, briefcase: BriefcaseBusine
 type Area = typeof areas[number];
 type Mode = typeof modes[number];
 type Message = { role: "user" | "model"; text: string; mode: Mode; sources?: SourceReference[] };
-type AIStatus = { model: string; hostedDisabled: boolean; pausedUntil: string | null; keys: { state: string; at: string | null }[] };
+type KeyCheck = { state: string; at: string | null };
+type AIStatus = { model: string; hostedDisabled: boolean; pausedUntil: string | null; keys: KeyCheck[]; personal: KeyCheck | null; personalAvailable: boolean };
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 type Speech = { start(): void; onresult: ((event: { results: { [key: number]: { [key: number]: { transcript: string } } } }) => void) | null; onerror: (() => void) | null; lang: string };
 const json = { "Content-Type": "application/json" };
@@ -115,6 +116,7 @@ export default function Workspace() {
   const [status, setStatus] = useState<AIStatus | null>(null);
   const [checkError, setCheckError] = useState("");
   const [checking, setChecking] = useState(false);
+  const [changingKey, setChangingKey] = useState(false);
   const [online, setOnline] = useState(true);
   const [install, setInstall] = useState<InstallEvent | null>(null);
   const [menu, setMenu] = useState(false);
@@ -149,8 +151,9 @@ export default function Workspace() {
   const scope = active?.id ?? "";
   const scoped = signedIn ? entries.filter((item) => item.scope === scope) : [];
   const searchResults = areas.filter((item) => query.trim() && normal(item.title + " " + item.description).includes(normal(query.trim())));
-  const assistantOnline = online && status?.keys.some((key) => key.state === "Disponibile") && !status.pausedUntil;
-  const statusText = !online ? "Offline" : !signedIn ? "Accesso personale" : status?.hostedDisabled ? "Gemini disattivato" : status?.pausedUntil ? "Quota in pausa" : assistantOnline ? "Gemini disponibile" : status?.keys.some((key) => key.state !== "Assente") ? "Gemini configurato" : "Gemini da configurare";
+  const activeKeys = status?.personal ? [status.personal] : status?.keys;
+  const assistantOnline = online && activeKeys?.some((key) => key.state === "Disponibile") && !status?.pausedUntil;
+  const statusText = !online ? "Offline" : !signedIn ? "Accesso personale" : status?.hostedDisabled ? "Gemini in locale" : status?.pausedUntil ? "Quota in pausa" : assistantOnline ? "Gemini disponibile" : activeKeys?.some((key) => key.state !== "Assente") ? "Gemini configurato" : "Gemini da configurare";
 
   useEffect(() => {
     setReady(true);
@@ -260,6 +263,21 @@ export default function Workspace() {
       else if (!response.ok) setCheckError(data.error ?? "Verifica non riuscita.");
     } catch { setCheckError("Verifica non riuscita. Controlla la rete."); }
     finally { setChecking(false); }
+  }
+  async function changePersonalKey(form?: HTMLFormElement) {
+    const key = form ? new FormData(form).get("gemini-key") : undefined;
+    setCheckError(""); setChangingKey(true);
+    try {
+      const response = await fetch("/api/ai", { method: form ? "PUT" : "DELETE", headers: json, body: form ? JSON.stringify({ key }) : undefined });
+      const data = await response.json();
+      if (response.status === 401) { resetPrivate(); setShowLogin(true); return; }
+      if (!response.ok) { setCheckError(data.error ?? "Impostazione della chiave non riuscita."); return; }
+      setStatus(data);
+      setConsent(false);
+      form?.reset();
+      setToast(form ? "Chiave personale salvata per questa sessione." : "Chiave personale rimossa.");
+    } catch { setCheckError("Impostazione della chiave non riuscita. Controlla la rete."); }
+    finally { setChangingKey(false); }
   }
   async function attach(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -395,6 +413,7 @@ export default function Workspace() {
           <button className="send" type="submit" disabled={working || loadingFile || (signedIn && !online)} aria-label={working ? "Elaborazione in corso" : "Invia richiesta"}>{working ? <span className="spinner"/> : <ArrowUp size={21}/>}</button>
         </div>
       </form>
+      {status?.hostedDisabled && <p className="notice">Per usare Gemini con la tua chiave, <a href="http://127.0.0.1:3211" target="_blank" rel="noreferrer">apri l’app locale</a> sul computer dove l’hai avviata.</p>}
       <Alert>{error}</Alert>
       <div className="suggestions" aria-label="Esempi di richieste">{examples.map((example) => <button className="chip" key={example} onClick={() => ask(example)}><Sparkles size={13}/>{example}</button>)}</div>
     </div>
@@ -412,10 +431,19 @@ export default function Workspace() {
 
   const settings = <Section title="Impostazioni" description="Gestisci l’accesso, l’aspetto e la connessione dell’assistente.">
     <div className="box stack"><h2>Sistema AI</h2><div className="result-row"><span>Stato</span><strong>{statusText}</strong></div><div className="result-row"><span>Modello</span><strong>{status?.model ?? "—"}</strong></div>
-      {status?.keys.map((key, index) => <div className="result-row" key={index}><span>{["Chiave principale","Riserva 1","Riserva 2"][index]}</span><div><strong>{key.state}</strong>{key.at && <small className="key-date">Ultimo controllo {new Date(key.at).toLocaleString("it-IT")}</small>}</div></div>)}
+      {!status?.personal && status?.keys.map((key, index) => <div className="result-row" key={index}><span>{["Chiave principale","Riserva 1","Riserva 2"][index]}</span><div><strong>{key.state}</strong>{key.at && <small className="key-date">Ultimo controllo {new Date(key.at).toLocaleString("it-IT")}</small>}</div></div>)}
+      {status?.personalAvailable && <>
+        <form className="stack" onSubmit={(event) => {event.preventDefault(); void changePersonalKey(event.currentTarget);}}>
+          <Field label="Chiave API Gemini personale"><input name="gemini-key" type="password" autoComplete="off" spellCheck={false} minLength={20} maxLength={200} required/></Field>
+          <p className="help">La chiave personale vale per questa sessione e ha la precedenza su quelle del server. Con il piano gratuito usa dati sintetici o anonimizzati.</p>
+          <div className="actions"><button className="secondary" type="submit" disabled={changingKey || checking || !online}>{status.personal ? "Sostituisci chiave" : "Usa la mia chiave"}</button>
+            {status.personal && <button className="secondary" type="button" disabled={changingKey || checking || !online} onClick={() => void changePersonalKey()}>Rimuovi chiave personale</button>}</div>
+        </form>
+        {status.personal && <div className="result-row"><span>Chiave personale</span><div><strong>{status.personal.state}</strong>{status.personal.at && <small className="key-date">Ultimo controllo {new Date(status.personal.at).toLocaleString("it-IT")}</small>}</div></div>}
+      </>}
       {status?.pausedUntil && <p className="notice">Pausa fino alle {new Date(status.pausedUntil).toLocaleTimeString("it-IT")}.</p>}
-      {status?.hostedDisabled && <p className="notice">Gemini è disponibile con una configurazione locale. La versione online richiede un progetto Gemini conforme alle condizioni applicabili.</p>}
-      <Alert>{checkError}</Alert><button className="primary" disabled={!online || checking || status?.hostedDisabled} onClick={() => void verify()}>{checking ? "Verifica in corso…" : "Verifica la connessione"}</button>
+      {status?.hostedDisabled && <p className="notice">Per usare la tua chiave, avvia CONTABILITÀ AI sul computer e <a href="http://127.0.0.1:3211" target="_blank" rel="noreferrer">apri l’app locale</a>.</p>}
+      <Alert>{checkError}</Alert><button className="primary" disabled={!online || checking || changingKey || status?.hostedDisabled} onClick={() => void verify()}>{checking ? "Verifica in corso…" : "Verifica la connessione"}</button>
     </div>
     <div className="box stack"><h2>Aspetto e installazione</h2><div className="actions"><button className="secondary" onClick={() => setDark(!dark)}>{dark ? <Sun size={16}/> : <Moon size={16}/>} {dark ? "Modalità chiara" : "Modalità scura"}</button>
       {install && <button className="secondary" onClick={async () => {await install.prompt(); await install.userChoice; setInstall(null);}}>Installa l’app</button>}</div>

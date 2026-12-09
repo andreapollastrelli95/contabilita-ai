@@ -12,6 +12,7 @@ Assistente personale per studiare contabilità e fiscalità e svolgere attività
 - ✅ Simulatori, controllo Dare/Avere, grafico mensile, checklist, scadenze ed editor di bozze.
 - ✅ Profili, archivio e backup nel browser. Esportazione di dati, bozze e calendario.
 - ✅ Portali ufficiali, prime schede normative, bollettino della Gazzetta Ufficiale e strumenti di formazione.
+- ✅ Impostazione della chiave Gemini personale nella versione locale.
 
 ## Funzionalità in sviluppo
 

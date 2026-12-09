@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AIRequest } from "./contracts";
 import { examples, referenceContext, type SourceReference } from "./catalog";
 
@@ -7,9 +8,9 @@ type KeyStatus = "Assente" | "Da verificare" | "Disponibile" | "Rifiutata";
 type Connection = { state: KeyStatus; at: string | null };
 type Result = { text: string; sources: SourceReference[] };
 export interface AIProvider {
-  generate(input: AIRequest): Promise<Result>;
-  verify(): Promise<void>;
-  status(): ReturnType<typeof geminiStatus>;
+  generate(input: AIRequest, personal?: string): Promise<Result>;
+  verify(personal?: string): Promise<void>;
+  status(personal?: string): ReturnType<typeof geminiStatus>;
 }
 
 export class ProviderError extends Error {
@@ -27,12 +28,15 @@ const keys = () => names.map((name) => {
   if (hostedDisabled()) return "";
   return process.env[name]?.trim() ?? "";
 });
-export function geminiStatus() {
+const fingerprint = (key: string) => createHash("sha256").update(key).digest("base64url");
+const keyStatus = (key: string) => checks.get(fingerprint(key)) ?? { state: "Da verificare", at: null };
+export function geminiStatus(personal?: string) {
   return {
     model: model(),
     hostedDisabled: hostedDisabled(),
     pausedUntil: pausedUntil > Date.now() ? new Date(pausedUntil).toISOString() : null,
-    keys: keys().map((key) => key ? checks.get(key) ?? { state: "Da verificare", at: null } : { state: "Assente", at: null }),
+    keys: keys().map((key) => key ? keyStatus(key) : { state: "Assente", at: null }),
+    personal: personal && !hostedDisabled() ? keyStatus(personal) : null,
   };
 }
 
@@ -83,13 +87,20 @@ async function guardedCall(key: string, content: unknown, deadline: number) {
   if (pausedUntil > Date.now()) throw new ProviderError("quota", "Quota Gemini raggiunta. Attendi prima di riprovare.", pausedUntil - Date.now());
   try {
     const body = await call(key, content, deadline);
-    checks.set(key, { state: "Disponibile", at: new Date().toISOString() });
+    recordCheck(key, "Disponibile");
     return body;
   } catch (error) {
     if (error instanceof ProviderError && error.kind === "quota") pausedUntil = Math.max(pausedUntil, Date.now() + error.retryMs);
-    if (error instanceof ProviderError && error.kind === "auth") checks.set(key, { state: "Rifiutata", at: new Date().toISOString() });
+    if (error instanceof ProviderError && error.kind === "auth") recordCheck(key, "Rifiutata");
     throw error;
   }
+}
+
+function recordCheck(key: string, state: KeyStatus) {
+  const id = fingerprint(key);
+  checks.delete(id);
+  checks.set(id, { state, at: new Date().toISOString() });
+  if (checks.size > 32) checks.delete(checks.keys().next().value!);
 }
 
 async function withRetry(key: string, content: unknown, deadline: number) {
@@ -114,8 +125,9 @@ const system = [
   "Se la modalità è Configurazione strumento, restituisci soltanto JSON con campi name e formula. Il valore della formula deve corrispondere esattamente a una voce dell’elenco fornito. Se nessuna è adatta rispondi con una breve spiegazione.",
 ].join("\n");
 
-function configuredKeys() {
+function configuredKeys(personal?: string) {
   if (hostedDisabled()) throw new ProviderError("config", "Gemini è disattivato nella versione online.");
+  if (personal) return [personal];
   const configured = [...new Set(keys().filter(Boolean))];
   if (!configured.length) throw new ProviderError("config", "Configura almeno una chiave Gemini sul server.");
   return configured;
@@ -123,17 +135,17 @@ function configuredKeys() {
 
 export const ai: AIProvider = {
   status: geminiStatus,
-  async verify() {
-    const configured = configuredKeys();
+  async verify(personal) {
+    const configured = configuredKeys(personal);
     const deadline = Date.now() + 26_000;
     const results = await Promise.allSettled(configured.map((key) => guardedCall(key, undefined, deadline)));
     const failure = results.find((result) => result.status === "rejected" && result.reason instanceof ProviderError && result.reason.kind === "quota");
     if (failure?.status === "rejected") throw failure.reason;
     if (results.every((result) => result.status === "rejected") && results[0].status === "rejected") throw results[0].reason;
   },
-  async generate(input) {
-    const configured = configuredKeys();
-    const cacheable = input.mode === "Automatica" && !input.context && !input.area && !input.history.length &&
+  async generate(input, personal) {
+    const configured = configuredKeys(personal);
+    const cacheable = !personal && input.mode === "Automatica" && !input.context && !input.area && !input.history.length &&
       !input.excerpt && !input.media && examples.includes(input.prompt);
     const cached = cacheable ? exampleCache.get(input.prompt) : undefined;
     if (cached && cached.expires > Date.now()) return cached.result;
@@ -157,6 +169,6 @@ export const ai: AIProvider = {
         if (!(error instanceof ProviderError) || error.kind !== "auth") throw error;
       }
     }
-    throw new ProviderError("auth", "Nessuna credenziale Gemini accettata. Controlla la configurazione sul server.");
+    throw new ProviderError("auth", personal ? "Gemini ha rifiutato la chiave personale. Controllala nelle impostazioni." : "Nessuna credenziale Gemini accettata. Controlla la configurazione sul server.");
   },
 };
