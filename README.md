@@ -1,6 +1,6 @@
 # CONTABILITÀ AI
 
-Assistente personale per studiare contabilità e fiscalità e svolgere attività amministrative.
+Assistente personale per studiare contabilità, fiscalità e svolgere attività amministrative.
 
 ## Applicazione
 
@@ -13,7 +13,7 @@ Assistente personale per studiare contabilità e fiscalità e svolgere attività
 - ✅ Profili, archivio e backup nel browser. Esportazione di dati, bozze e calendario.
 - ✅ Portali ufficiali, prime schede normative, bollettino della Gazzetta Ufficiale e strumenti di formazione.
 - ✅ Chiave Gemini persistente su Vercel per l’uso personale. Impostazione della chiave nella versione locale.
-- ✅ STAKEHOLDERS con 24 specialisti, 12 interlocutori, tavolo tecnico, secondo parere e passaggio di consegne.
+- ✅ Stakeholders con 24 specialisti, 12 interlocutori, tavolo tecnico, secondo parere e passaggio di consegne.
 - ✅ Allegati multipli, lettura locale dei documenti, fascicoli con archivio per profilo ed esportazione ZIP.
 - ✅ Dashboard salvabili, confronto con il budget, scenari di previsione e simulatore della quota annua TFR.
 
