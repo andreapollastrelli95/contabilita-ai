@@ -18,7 +18,7 @@ async function signIn(page: Page) {
 test("homepage, ricerca, calcolo, manifest e navigazione senza rete", async ({ page, context, request }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Cosa devi fare oggi?" })).toBeVisible();
-  expect(await page.locator(".area-card").count()).toBe(16);
+  expect(await page.locator(".area-card").count()).toBe(18);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await open(page, "Simulatori");
   await page.getByLabel("Imponibile (€)", { exact: true }).fill("100");
@@ -55,11 +55,12 @@ test("autenticazione, allegato anonimizzato e contesto inviato con consenso", as
     const payload = route.request().postDataJSON();
     expect(payload.context.legal).toBe("SRL");
     expect(payload.context.year).toBe("2026");
-    expect(payload.excerpt).toContain("[EMAIL]");
+    expect(payload.documents[0].text).toContain("[EMAIL]");
     expect(payload.consent).toBe(true);
     await route.fulfill({ json: { text: "Risposta sintetica di prova" } });
   });
   await page.getByRole("checkbox", { name: /Acconsento/ }).check();
+  await page.getByRole("checkbox", { name: /Confermo che gli allegati/ }).check();
   await page.getByRole("button", { name: "Invia richiesta" }).click();
   await expect(page.getByText("Risposta sintetica di prova")).toBeVisible();
   await page.getByRole("button", { name: "Archivia", exact: true }).click();
@@ -129,4 +130,93 @@ test("scadenze persistenti, esportazione ICS e ripristino del backup", async ({ 
   await expect(page.getByText("Importati 0 profili e 1 elementi.")).toBeVisible();
   await open(page, "Scadenze");
   await expect(page.getByText("Adempimento sintetico")).toBeVisible();
+});
+
+
+
+test("studio professionale, selezione del tavolo e consulenza salvata", async ({ page }) => {
+  await page.goto("/");
+  await signIn(page);
+  await open(page, "STAKEHOLDERS");
+  await expect(page.getByRole("heading", { name: "STAKEHOLDERS", exact: true })).toBeVisible();
+  expect(await page.locator(".stakeholder-card").count()).toBe(24);
+  await page.getByRole("button", { name: "Preferito: Commercialista", exact: true }).click();
+  await page.getByRole("button", { name: "Preferiti", exact: true }).click();
+  expect(await page.locator(".stakeholder-card").count()).toBe(1);
+  await page.getByRole("button", { name: "Preferiti", exact: true }).click();
+  await page.getByRole("button", { name: "Interlocutori e istituzioni", exact: true }).click();
+  expect(await page.locator(".stakeholder-card").count()).toBe(12);
+  await page.getByRole("button", { name: "Tavolo tecnico AI", exact: true }).click();
+  await page.getByLabel("Caso per la selezione automatica").fill("Assunzione di un dipendente");
+  await page.getByRole("button", { name: "Seleziona automaticamente" }).click();
+  await expect(page.getByRole("checkbox", { name: "Consulente del lavoro", exact: true })).toBeChecked();
+  await page.getByLabel("Modalità del tavolo").selectOption("Contraddittorio");
+  const file = (name: string, value: string) => ({ name, mimeType: "text/plain", buffer: Buffer.from(value) });
+  await page.locator("input[type=file]").first().setInputFiles([file("contratto.txt", "Contratto di esempio"), file("quadro.txt", "Importi di esempio")]);
+  await expect(page.locator(".attachment").getByText("D2 · quadro.txt", { exact: true })).toBeVisible();
+  const individual = page.getByRole("group", { name: "Documenti per Consulente del lavoro" });
+  await individual.getByRole("checkbox", { name: "D2 · quadro.txt" }).uncheck();
+  await page.route("**/api/ai", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const payload = route.request().postDataJSON();
+    expect(payload.consultation.type).toBe("Contraddittorio");
+    expect(payload.consultation.roles.find((item: { id: string }) => item.id === "lavoro").shared).toEqual(["D1"]);
+    expect(payload.documents.map((item: { id: string }) => item.id)).toEqual(["D1","D2"]);
+    const diagram = ["```visual", JSON.stringify({ type: "kpi", title: "Indicatore di prova", basis: "Simulazione", points: [{ label: "Costo", value: 250 }] }), "```"].join("\n");
+    await route.fulfill({ json: { text: "Relazione sintetica di prova\n\n" + diagram, perspectives: [{ id: "lavoro", name: "Consulente del lavoro", text: "Prospettiva di prova", evidence: ["D1"] }] } });
+  });
+  await page.getByRole("checkbox", { name: /Acconsento/ }).check();
+  await page.getByRole("checkbox", { name: /Confermo che gli allegati/ }).check();
+  await page.getByRole("button", { name: "Invia richiesta" }).click();
+  await expect(page.getByText("Relazione sintetica di prova")).toBeVisible();
+  await expect(page.getByText("Indicatore di prova")).toBeVisible();
+  await page.getByRole("button", { name: "Crea fascicolo da risposta", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Fascicoli intelligenti" })).toBeVisible();
+  await expect(page.getByText("quadro.txt", { exact: true })).toBeVisible();
+  await page.reload();
+  await open(page, "Fascicoli intelligenti");
+  await page.getByRole("button", { name: /Assunzione di un dipendente/ }).click();
+  await expect(page.getByText("quadro.txt", { exact: true })).toBeVisible();
+  const [backup] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Esporta fascicolo" }).click()]);
+  expect(backup.suggestedFilename()).toMatch(/\.zip$/);
+});
+
+
+
+test("documenti sintetici, fogli multipli, contenuto non valido e rimozione", async ({ page }) => {
+  const { default: JSZip } = await import("jszip");
+  const word = new JSZip();
+  word.file("word/document.xml", '<w:document xmlns:w="urn:test-word"><w:body><w:p><w:r><w:t>Preventivo di prova</w:t></w:r></w:p></w:body></w:document>');
+  const sheet = new JSZip();
+  sheet.file("xl/worksheets/sheet1.xml", '<worksheet><sheetData><row><c r="A1"><v>12</v></c></row></sheetData></worksheet>');
+  sheet.file("xl/worksheets/sheet2.xml", '<worksheet><sheetData><row><c r="B2"><f>4*5</f><v>20</v></c></row></sheetData></worksheet>');
+  const sample = await page.context().newPage();
+  await sample.setContent("<h1>Caso sintetico</h1><p>Documento PDF di prova.</p>");
+  const pdf = await sample.pdf();
+  const png = Buffer.from(await sample.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    (canvas.getContext("2d")!).fillRect(0, 0, 10, 10);
+    return canvas.toDataURL("image/png").split(",")[1];
+  }), "base64");
+  await sample.close();
+  await page.goto("/");
+  await expect(page.locator(".app-shell")).toHaveAttribute("data-ready", "true");
+  await page.locator("input[type=file]").first().setInputFiles([
+    { name: "preventivo.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: await word.generateAsync({ type: "nodebuffer" }) },
+    { name: "due-fogli.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: await sheet.generateAsync({ type: "nodebuffer" }) },
+    { name: "caso.pdf", mimeType: "application/pdf", buffer: pdf },
+    { name: "immagine.png", mimeType: "image/png", buffer: png },
+    { name: "fattura.xml", mimeType: "text/xml", buffer: Buffer.from("<FatturaElettronica><ImportoTotaleDocumento>20.00</ImportoTotaleDocumento></FatturaElettronica>") },
+    { name: "colonne.csv", mimeType: "text/csv", buffer: Buffer.from("voce;importo\nesempio;20") },
+    { name: "danneggiato.png", mimeType: "image/png", buffer: Buffer.from("contenuto non valido") },
+  ]);
+  await expect(page.getByLabel("Anteprima modificabile del testo").first()).toHaveValue("Preventivo di prova");
+  await expect(page.getByLabel("Anteprima modificabile del testo").nth(1)).toHaveValue(/sheet1.xml\nA1=12[\s\S]+sheet2.xml\nB2=20 \[formula: 4\*5\]/);
+  await expect(page.getByText("D3 · caso.pdf", { exact: true })).toBeVisible();
+  await expect(page.getByText("D4 · immagine.png", { exact: true })).toBeVisible();
+  await expect(page.getByText("D5 · fattura.xml", { exact: true })).toBeVisible();
+  await expect(page.getByText("D6 · colonne.csv", { exact: true })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: /danneggiato.png/ })).toBeVisible();
+  await page.getByRole("button", { name: "Rimuovi allegato caso.pdf" }).click();
+  await expect(page.getByText(/· caso.pdf/)).toHaveCount(0);
 });

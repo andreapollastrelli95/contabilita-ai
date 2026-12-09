@@ -30,6 +30,14 @@
 - Confermato accesso al modello con tutte e tre le credenziali attraverso il controllo locale Sistema AI, che usa l’endpoint dei metadati. Generazione, retry, failover e quota hanno test simulati. La generazione effettiva non è ancora testata.
 - Su Windows ARM con il binario SWC bloccato, installare il fallback con `npm install --prefix .vercel/wasm-support --no-save @next/swc-wasm-nodejs@16.5.1`, impostare `NEXT_TEST_WASM_DIR` sul percorso assoluto del pacchetto sotto quella cartella e usare `npx next build --webpack`. Per sviluppo usare `npx next dev --webpack` con la stessa variabile.
 
+## Estensione postazione professionale
+
+- Il registro `lib/stakeholders.ts` contiene 24 specialisti e 12 interlocutori. La directory, le postazioni, i preferiti, le configurazioni personalizzate e lo storico riutilizzano il compositore esistente. Il suggerimento immediato dei profili si basa su regole locali. Il Tavolo tecnico rapido usa una chiamata, mentre le modalità approfondita e contraddittorio usano fino a tre analisi separate più una sintesi. La sintesi riceve gli estratti delle analisi e nessun originale.
+- Il compositore accetta 8 allegati con un massimo di 1,5 MB per file e una richiesta JSON fino a 4 MB. Il browser estrae testo da documenti Office compatibili. Il server valida firme dei media, richiede conferma per allegati sintetici o anonimizzati e blocca identificativi testuali che rileva. Il modello non esegue file, macro o istruzioni documentali. Per le immagini e i PDF serve una copia già anonimizzata o sintetica.
+- I fascicoli, le consulenze e le scadenze sono associati al profilo attivo. Gli originali dei file salvati sono in IndexedDB e gli elementi dell’archivio in localStorage. L’esportazione ZIP del fascicolo comprende i file presenti in questo browser. Il backup JSON comprende i metadati degli elementi. L’archiviazione al momento è per dispositivo.
+- I blocchi visivi opzionali Gemini sono validati da `lib/visuals.ts`. Un blocco rifiutato rimane testo, senza esecuzione. Le classificazioni normative automatiche e i formati legacy, firmati, audio e video restano da estendere.
+- Prossima operazione di questa fase: completare i test browser con file sintetici, correggere eventuali regressioni e verificare il deploy di produzione.
+
 ## Ultima verifica
 
 - 9 dicembre 2026. Build locale con Webpack e fallback SWC su Windows ARM completata. Build di produzione Vercel completata.

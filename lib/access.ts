@@ -66,12 +66,12 @@ export function setSession(request: NextRequest, key: string | null) {
 
 const buckets = new Map<string, { count: number; reset: number }>();
 
-export function rateAllowed(scope: string, max: number, windowMs: number) {
+export function rateAllowed(scope: string, max: number, windowMs: number, weight = 1) {
   const now = Date.now();
   for (const [key, bucket] of buckets) if (bucket.reset <= now) buckets.delete(key);
   const bucket = buckets.get(scope) ?? { count: 0, reset: now + windowMs };
-  if (bucket.count >= max || (!buckets.has(scope) && buckets.size >= 1000)) return false;
-  bucket.count++;
+  if (bucket.count + weight > max || (!buckets.has(scope) && buckets.size >= 1000)) return false;
+  bucket.count += weight;
   buckets.set(scope, bucket);
   return true;
 }

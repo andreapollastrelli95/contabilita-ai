@@ -3,19 +3,27 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ArrowDownToLine, ArrowLeft, ArrowUp, BookOpen, BookOpenCheck, BriefcaseBusiness, Calculator, CalendarDays, Camera, ChartNoAxesCombined, Check, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, Copy, FileText, Files, FolderOpen, GraduationCap, House, Landmark, Layers3, LayoutGrid, LockKeyhole, LogOut, Menu, Mic, Moon, Newspaper, Paperclip, Plus, ReceiptText, Scale, Search, Settings2, SlidersHorizontal, Sparkles, Sun, Users, X } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowUp, BookOpen, BookOpenCheck, BriefcaseBusiness, Calculator, CalendarDays, Camera, ChartNoAxesCombined, Check, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, Copy, Files, FolderOpen, GraduationCap, House, Landmark, Layers3, LayoutGrid, LockKeyhole, LogOut, Menu, Mic, Moon, Newspaper, Paperclip, Plus, ReceiptText, Scale, Search, Settings2, SlidersHorizontal, Sparkles, Sun, Users, X } from "lucide-react";
 import { areas, examples, official, references, sectors, type SourceReference } from "@/lib/catalog";
-import { backupSchema, context as profileSchema, profileFields, modes, type Context, type Profile } from "@/lib/contracts";
-import { anonymize, download, readAttachment, type Attachment } from "@/lib/files";
+import { backupSchema, consultationSchema, context as profileSchema, customSpecialistSchema, documentLimits, profileFields, modes, type Context, type CustomSpecialist, type Profile } from "@/lib/contracts";
+import { documentAccept, download, prepareDocuments, readAttachment, type Attachment } from "@/lib/files";
 import { formulas } from "@/lib/calculations";
-import { emptyProfile, useLocal, type Entry, type Panel, type Save } from "@/lib/local";
+import { emptyProfile, useLocal, type Entry, type EntryDraft, type Panel, type Save } from "@/lib/local";
+import { archiveDocument, clearDocuments, listDocuments } from "@/lib/document-library";
+import { stakeholders, type Specialist } from "@/lib/stakeholders";
+import type { Perspective } from "@/lib/consultations";
 import { Alert, Archive, Calculators, Calendar, Dashboard, Documents, Empty, Field, Learn, Procedures, Review, Section } from "./tools";
 import { News } from "./news";
+import { AttachmentList, DocumentConsent } from "./attachment-list";
+import { Cases } from "./cases";
+import { Stakeholders, type ConsultationDraft } from "./stakeholders";
+import { splitVisuals } from "@/lib/visuals";
+import { VisualBlock } from "./visuals";
 
 const icons = { book: BookOpen, receipt: ReceiptText, briefcase: BriefcaseBusiness, landmark: Landmark, layers: Layers3, scale: Scale, users: Users, files: Files, chart: ChartNoAxesCombined, calculator: Calculator, list: ClipboardList, calendar: CalendarDays, school: GraduationCap, news: Newspaper, folder: FolderOpen, sliders: SlidersHorizontal };
 type Area = typeof areas[number];
 type Mode = typeof modes[number];
-type Message = { role: "user" | "model"; text: string; mode: Mode; sources?: SourceReference[] };
+type Message = { role: "user" | "model"; text: string; mode: Mode; sources?: SourceReference[]; perspectives?: Perspective[]; consultation?: ConsultationDraft; documents?: Attachment[] };
 type KeyCheck = { state: string; at: string | null };
 type AIStatus = { model: string; hosted: boolean; hostedDisabled: boolean; pausedUntil: string | null; keys: KeyCheck[]; personal: KeyCheck | null; personalAvailable: boolean };
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
@@ -25,9 +33,15 @@ const shortcuts: { panel: Panel; label: string; Icon: typeof House }[] = [
   { panel: "home", label: "Panoramica", Icon: House }, { panel: "calculators", label: "Simulatori", Icon: Calculator },
   { panel: "documents", label: "Documenti", Icon: Files }, { panel: "procedures", label: "Procedure operative", Icon: ClipboardList },
   { panel: "calendar", label: "Scadenze", Icon: CalendarDays }, { panel: "review", label: "Controlla e verifica", Icon: ClipboardCheck },
-  { panel: "archive", label: "Il mio spazio", Icon: FolderOpen }, { panel: "profiles", label: "Profili operativi", Icon: Users },
+  { panel: "stakeholders", label: "STAKEHOLDERS", Icon: Users },
+  { panel: "archive", label: "Il mio spazio", Icon: FolderOpen }, { panel: "cases", label: "Fascicoli intelligenti", Icon: BriefcaseBusiness }, { panel: "profiles", label: "Profili operativi", Icon: Users },
 ];
 const normal = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+function SafeMarkdown({ text }: { text: string }) {
+  const parsed = splitVisuals(text);
+  return <><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ a: ({ children }) => <span>{children}</span>, img: () => null }}>{parsed.text}</ReactMarkdown>
+    {parsed.visuals.map((visual, index) => <VisualBlock key={index} visual={visual}/>)}</>;
+}
 const profileDefaults: Record<string, Partial<Context>> = {
   "SRL commerciale": { subject: "Impresa", legal: "SRL", accounting: "Ordinaria", sector: "Commercio" },
   "Professionista forfettario": { subject: "Professionista", legal: "Persona fisica", tax: "Forfettario", sector: "Servizi professionali" },
@@ -105,6 +119,8 @@ export default function Workspace() {
   const [profiles, setProfiles] = useLocal<Profile[]>("profiles", []);
   const [selected, setSelected] = useLocal("context", "");
   const [entries, setEntries] = useLocal<Entry[]>("entries", []);
+  const [customSpecialists, setCustomSpecialists] = useLocal<CustomSpecialist[]>("specialists", []);
+  const [stakeholderFavorites, setStakeholderFavorites] = useLocal<string[]>("stakeholder-favorites", []);
   const [dark, setDark] = useLocal("dark", false);
   const [panel, setPanel] = useState<Panel>("home");
   const [ready, setReady] = useState(false);
@@ -126,7 +142,8 @@ export default function Workspace() {
   const [prompt, setPrompt] = useState("");
   const [mode, setMode] = useState<Mode>("Automatica");
   const [area, setArea] = useState("");
-  const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [documentsApproved, setDocumentsApproved] = useState(false);
   const [loadingFile, setLoadingFile] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [working, setWorking] = useState(false);
@@ -140,16 +157,27 @@ export default function Workspace() {
   const [simulator, setSimulator] = useState("IVA");
   const [sectorSearch, setSectorSearch] = useState("");
   const [newSector, setNewSector] = useState("");
+  const [consultation, setConsultation] = useState<ConsultationDraft | null>(null);
+  const [specialistProposal, setSpecialistProposal] = useState<CustomSpecialist | null>(null);
+  const [caseSelection, setCaseSelection] = useState("");
+  const [library, setLibrary] = useState<Attachment[]>([]);
+  const [libraryPicker, setLibraryPicker] = useState(false);
+  const [savingReply, setSavingReply] = useState(false);
   const composer = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const capture = useRef<HTMLInputElement>(null);
   const backupInput = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | null>(null);
+  const fileLoad = useRef<symbol | null>(null);
   const login = useRef<HTMLDialogElement>(null);
   const sessionVersion = useRef(0);
   const active = signedIn ? profiles.find((item) => item.id === selected && !item.archived) : undefined;
   const scope = active?.id ?? "";
   const scoped = signedIn ? entries.filter((item) => item.scope === scope) : [];
+  const caseEntries = scoped.filter((item) => item.kind === "Fascicolo");
+  const profilesForConsultation: Specialist[] = [...stakeholders, ...customSpecialists.map((item): Specialist => ({
+    ...item, category: "Strategia e organizzazione", limit: "Specialista configurato nel tuo spazio. Supporto simulato.",
+  }))];
   const searchResults = areas.filter((item) => query.trim() && normal(item.title + " " + item.description).includes(normal(query.trim())));
   const activeKeys = status?.personal ? [status.personal] : status?.keys;
   const assistantOnline = online && activeKeys?.some((key) => key.state === "Disponibile") && !status?.pausedUntil;
@@ -187,6 +215,12 @@ export default function Workspace() {
     fetch("/api/ai", { signal: controller.signal }).then((response) => response.json()).then((data) => { if (!data.error) setStatus(data); }).catch(() => undefined);
     return () => controller.abort();
   }, [signedIn, online]);
+  useEffect(() => {
+    let active = true;
+    setLibrary([]);
+    if (signedIn) void listDocuments(scope).then((files) => {if (active) setLibrary(files);}).catch(() => undefined);
+    return () => {active = false;};
+  }, [scope, signedIn]);
   useEffect(() => { document.documentElement.dataset.theme = dark ? "dark" : "light"; }, [dark]);
   useEffect(() => {
     const dialog = login.current;
@@ -200,16 +234,19 @@ export default function Workspace() {
   }, [toast]);
 
   function clearConversation() {
-    request.current?.abort(); request.current = null; setWorking(false); setMessages([]); setAttachment(null); setConsent(false); setError(""); setPrompt(""); setMode("Automatica"); setArea("");
+    request.current?.abort(); request.current = null; fileLoad.current = null; setLoadingFile(false);
+    setWorking(false); setMessages([]); changeAttachments([]); setError(""); setPrompt(""); setMode("Automatica"); setArea("");
+    setConsultation(null); setLibraryPicker(false);
   }
   function chooseProfile(id: string) {
-    if (selected !== id) { clearConversation(); setDocumentText(""); setProcedureDraft(""); setToolDraft(null); setSelected(id); }
+    if (selected !== id) { sessionVersion.current++; clearConversation(); setDocumentText(""); setProcedureDraft(""); setToolDraft(null); setCaseSelection(""); setSelected(id); }
   }
   function navigate(next: Panel) {
     setMenu(false); setSearchOpen(false); setQuery("");
-    if (!signedIn && (["profiles", "archive", "custom"] as Panel[]).includes(next)) {
+    if (!signedIn && (["profiles", "archive", "custom", "cases", "stakeholders"] as Panel[]).includes(next)) {
       setTarget(next); setShowLogin(true); return;
     }
+    if (next === "home" && consultation) clearConversation();
     setPanel(next); window.scrollTo({ top: 0 });
   }
   function ask(value: string, style: Mode = "Automatica", topic = "") {
@@ -221,17 +258,19 @@ export default function Workspace() {
     if ("panel" in item) { if (item.panel === "calculators") setSimulator("IVA"); navigate(item.panel); }
     else ask(item.prompt, "Automatica", item.title);
   }
-  const save: Save = (item) => {
-    if (!signedIn) { setTarget(panel); setShowLogin(true); return false; }
-    setEntries((old) => [{ ...item, scope, id: crypto.randomUUID(), date: new Date().toISOString() }, ...old]);
+  function createEntry(item: EntryDraft) {
+    if (!signedIn) { setTarget(panel); setShowLogin(true); return undefined; }
+    const entry = { ...item, scope, id: crypto.randomUUID(), date: new Date().toISOString() };
+    setEntries((old) => [entry, ...old]);
     setToast("Salvato nell’archivio.");
-    return true;
-  };
+    return entry.id;
+  }
+  const save: Save = (item) => !!createEntry(item);
   function updateEntry(entry: Entry) { if (signedIn && entry.scope === scope) setEntries((items) => items.map((item) => item.id === entry.id ? entry : item)); }
   function removeEntry(id: string) { if (signedIn) setEntries((items) => items.filter((item) => item.id !== id || item.scope !== scope)); }
   function resetPrivate() {
     sessionVersion.current++;
-    clearConversation(); setSignedIn(false); setStatus(null); setPanel("home"); setDocumentText(""); setProfileDraft(null); setProcedureDraft(""); setToolDraft(null);
+    clearConversation(); setSignedIn(false); setStatus(null); setPanel("home"); setDocumentText(""); setProfileDraft(null); setProcedureDraft(""); setToolDraft(null); setCaseSelection("");
   }
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -279,16 +318,42 @@ export default function Workspace() {
     } catch { setCheckError("Impostazione della chiave non riuscita. Controlla la rete."); }
     finally { setChangingKey(false); }
   }
-  async function attach(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+  function changeAttachments(files: Attachment[]) {
+    setAttachments(files); setConsent(false); setDocumentsApproved(false);
+  }
+  function attach(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (!file) return;
+    void addFiles(files);
+  }
+  async function addFiles(files: File[]) {
+    if (!files.length || fileLoad.current || request.current) return;
+    if (files.length + attachments.length > documentLimits.files) {
+      setError("Puoi selezionare fino a " + documentLimits.files + " allegati."); return;
+    }
+    const loadId = Symbol();
+    fileLoad.current = loadId;
     setError(""); setLoadingFile(true);
     try {
-      const next = await readAttachment(file);
-      setAttachment(next); setConsent(false); setMode("Analisi documentale"); navigate("home");
-    } catch (issue) { navigate("home"); setError((issue as Error).message); }
-    finally { setLoadingFile(false); }
+      const next = await Promise.allSettled(files.map(readAttachment));
+      if (fileLoad.current !== loadId) return;
+      const errors: string[] = [];
+      const accepted = [...attachments];
+      let total = accepted.reduce((sum, item) => sum + (item.media?.data.length ?? 0), 0);
+      next.forEach((result, index) => {
+        if (result.status === "rejected") errors.push(files[index].name + " · " + (result.reason as Error).message);
+        else {
+          total += result.value.media?.data.length ?? 0;
+          if (total <= documentLimits.mediaBase64) accepted.push(result.value);
+          else {
+            total -= result.value.media?.data.length ?? 0;
+            errors.push(files[index].name + " · il totale dei file supera la capacità dell’invio.");
+          }
+        }
+      });
+      changeAttachments(accepted); if (mode === "Automatica") setMode("Analisi documentale"); if (panel !== "stakeholders") navigate("home");
+      setError(errors.join("\n"));
+    } finally { if (fileLoad.current === loadId) { fileLoad.current = null; setLoadingFile(false); } }
   }
   function voice() {
     const features = window as Window & { SpeechRecognition?: new () => Speech; webkitSpeechRecognition?: new () => Speech };
@@ -303,11 +368,23 @@ export default function Workspace() {
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (working || loadingFile) return;
+    if (working || request.current || loadingFile) return;
     if (!signedIn) { setTarget(null); setShowLogin(true); return; }
     if (!online) { setError("Per usare l’assistente serve una connessione."); return; }
     if (!consent) { setError("Conferma l’invio a Google Gemini."); return; }
-    const value = prompt.trim() || (attachment ? "Analizza il documento. Riassumi, estrai i dati e mostra le informazioni incerte." : "");
+    if (attachments.length && !documentsApproved) { setError("Conferma l’anonimizzazione degli allegati."); return; }
+    const refs = new Map(attachments.map((item, index) => [item.id, index]));
+    const documents = prepareDocuments(attachments, refs);
+    const documentRefs = new Set(documents.map((item) => item.id));
+    const plan = consultation && consultationSchema.safeParse({
+      type: consultation.type, previous: consultation.previous, from: consultation.from,
+      roles: consultation.roles.map((id) => ({
+        id, custom: customSpecialists.find((item) => item.id === id),
+        shared: consultation.shared?.[id]?.flatMap((fileId) => documentRefs.has("D" + ((refs.get(fileId) ?? -1) + 1)) ? ["D" + (refs.get(fileId)! + 1)] : []),
+      })),
+    });
+    if (plan && !plan.success) { setError("Completa la selezione dei partecipanti prima di avviare la consulenza."); return; }
+    const value = prompt.trim() || (documents.length ? "Analizza gli allegati, confrontali dove possibile, indica le evidenze e le informazioni mancanti." : "");
     if (!value) return;
     const controller = new AbortController();
     request.current = controller;
@@ -315,13 +392,14 @@ export default function Workspace() {
     try {
       const response = await fetch("/api/ai", {
         method: "POST", headers: json, signal: controller.signal,
-        body: JSON.stringify({ prompt: mode === "Configurazione strumento" ? value.slice(0, 6500) + "\nFormule disponibili: " + Object.keys(formulas).join(", ") : value, context: active ?? null, area, mode, consent: true, history: messages.slice(-6).map(({role, text}) => ({ role, text: text.slice(0, 3500) })), excerpt: attachment?.excerpt, media: attachment?.media }),
+        body: JSON.stringify({ prompt: mode === "Configurazione strumento" || mode === "Configurazione specialista" ? value.slice(0, 6500) + "\nFormule disponibili: " + Object.keys(formulas).join(", ") : value, context: active ?? null, area, mode, consent: true, history: messages.slice(-6).map(({role, text}) => ({ role, text: text.slice(0, 3500) })), documents, documentPrivacy: documents.length ? "synthetic-or-anonymized" : undefined, consultation: plan?.data }),
       });
       const data = await response.json();
-      if (response.status === 401) { setSignedIn(false); setStatus(null); setShowLogin(true); return; }
+      if (controller.signal.aborted) return;
+      if (response.status === 401) { resetPrivate(); setShowLogin(true); return; }
       if (!response.ok) { if (data.model) setStatus(data); setError(data.error ?? "Richiesta non riuscita."); return; }
-      setMessages((old) => [...old, { role: "user", text: value, mode }, { role: "model", text: data.text, mode, sources: data.sources }]);
-      setPrompt(""); setConsent(false); setAttachment(null);
+      setMessages((old) => [...old, { role: "user", text: value, mode }, { role: "model", text: data.text, mode, sources: data.sources, perspectives: data.perspectives, consultation: consultation ?? undefined, documents: attachments }]);
+      setPrompt(""); setConsent(false);
       void fetch("/api/ai").then((result) => result.json()).then((result) => {if (result.model) setStatus(result);}).catch(() => undefined);
     } catch {
       if (!controller.signal.aborted) setError("L’assistente non è raggiungibile. Riprova tra poco.");
@@ -347,6 +425,14 @@ export default function Workspace() {
       setToolDraft({ name: value.name.trim().slice(0, 100), formula: value.formula });
       navigate("custom");
     } catch { setToast("La proposta non corrisponde a un simulatore disponibile."); }
+  }
+  function draftSpecialist(text: string) {
+    try {
+      const value = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+      const profile = customSpecialistSchema.parse({ ...value, id: crypto.randomUUID() });
+      setSpecialistProposal({ ...profile, tools: profile.tools.filter((name) => Object.hasOwn(formulas, name)) });
+      navigate("stakeholders");
+    } catch { setToast("La configurazione proposta non è leggibile. Riprova con una descrizione più precisa."); }
   }
   function draftProcedure(text: string) {
     const steps = text.split("\n").flatMap((line) => {
@@ -377,45 +463,144 @@ export default function Workspace() {
 
 
   const nav = (link: typeof shortcuts[number]) => <button key={link.panel} className={"nav-link " + (panel === link.panel ? "current" : "")} onClick={() => { if (link.panel === "calculators") setSimulator("IVA"); navigate(link.panel); }} aria-current={panel === link.panel ? "page" : undefined}><link.Icon size={19} strokeWidth={1.8}/>{link.label}</button>;
-  const assistant = <section className="welcome">
-    <div className="hero"><span className="hero-icon"><Sparkles size={26} strokeWidth={1.6}/></span><h1>Cosa devi fare oggi?</h1><p>Un assistente per contabilità, fiscalità e amministrazione.</p></div>
+  async function refreshLibrary() {
+    const version = sessionVersion.current;
+    const files = await listDocuments(scope);
+    if (version === sessionVersion.current) setLibrary(files);
+  }
+  function consultDraft(draft: ConsultationDraft | null, text?: string) {
+    const changed = draft?.type !== consultation?.type || draft?.roles.join(",") !== consultation?.roles.join(",");
+    if (changed) {
+      request.current?.abort(); request.current = null; setWorking(false); setMessages([]); setConsent(false);
+    }
+    if (!draft) { clearConversation(); return; }
+    setConsultation(draft); setMode("Relazione professionale"); setArea("Stakeholders");
+    if (text !== undefined) { setPrompt(text); setConsent(false); }
+  }
+  function useCase(id: string) {
+    if (!consultation) return;
+    const item = caseEntries.find((entry) => entry.id === id);
+    changeAttachments(library.filter((file) => item?.documentIds?.includes(file.id)).slice(0, documentLimits.files));
+    consultDraft({ ...consultation, caseId: item?.id, shared: undefined }, item ? item.title + "\n" + item.body : undefined);
+  }
+  function startCase(entry: Entry) {
+    clearConversation(); navigate("stakeholders");
+    changeAttachments(library.filter((file) => entry.documentIds?.includes(file.id)).slice(0, documentLimits.files));
+    setConsultation({ type: "Rapida", roles: (entry.stakeholders ?? []).filter((id) => profilesForConsultation.some((item) => item.id === id)).slice(0, 5), caseId: entry.id });
+    setPrompt((entry.title + "\n" + entry.body).slice(0, 7500)); setMode("Analisi multidisciplinare");
+  }
+  function startSimulation(title: string, id: string) {
+    clearConversation();
+    consultDraft({ type: "Simulazione", roles: [id] }, "Prepara una simulazione di " + title.toLowerCase() + ". Caso: ");
+  }
+  function usePrevious(entry: Entry, type: "Secondo parere" | "Passaggio di consegne" | "Rapida", offered?: Attachment[]) {
+    clearConversation(); navigate("stakeholders");
+    const valid = (entry.stakeholders ?? []).filter((id) => profilesForConsultation.some((role) => role.id === id));
+    const from = profilesForConsultation.find((item) => item.id === valid[0])?.name;
+    setConsultation({ type, roles: type === "Rapida" ? valid.slice(0, 5) : [], previous: entry.body.slice(0, 6500), from, caseId: entry.caseId });
+    setPrompt((entry.question || "Verifica il caso: " + entry.title).slice(0, 7500));
+    setMode("Relazione professionale");
+    setAttachments(offered ?? library.filter((item) => entry.documentIds?.includes(item.id)).slice(0, documentLimits.files));
+  }
+  function resumeConsultation(entry: Entry) {
+    clearConversation(); navigate("stakeholders");
+    const roles = (entry.stakeholders ?? []).filter((id) => profilesForConsultation.some((item) => item.id === id));
+    const type = roles.length > 1 ? "Rapida" : "Individuale";
+    setConsultation({ type, roles, caseId: entry.caseId, previous: entry.body.slice(0, 6500) });
+    setMessages([{ role: "user", text: entry.question ?? entry.title, mode: "Relazione professionale" },
+      { role: "model", text: entry.body, mode: "Relazione professionale", consultation: { type, roles, caseId: entry.caseId } }]);
+    setMode("Relazione professionale");
+    setAttachments(library.filter((item) => entry.documentIds?.includes(item.id)).slice(0, documentLimits.files));
+  }
+  function responseEntry(item: Message, previous: Message | undefined, caseId?: string, documentIds?: string[]): EntryDraft {
+    const listing = item.documents?.length ? "\n\n## Documenti\n" + item.documents.map((file, i) => "D" + (i + 1) + " · " + file.name).join("\n") : "";
+    const body = [item.text, ...(item.perspectives ?? []).map((role) => "## " + role.name + "\n\n" + role.text)].join("\n\n").slice(0, 78000) + listing;
+    return {
+      kind: item.consultation ? "Consulenza" : "Risposta", title: previous?.text.slice(0, 95) || "Risposta AI",
+      question: previous?.text, body, caseId, documentIds, stakeholders: item.consultation?.roles, consultationType: item.consultation?.type,
+    };
+  }
+  async function saveToCase(item?: Message, previous?: Message) {
+    if (!signedIn || savingReply) return;
+    const version = sessionVersion.current;
+    const linkedCase = caseEntries.find((entry) => entry.id === (item?.consultation?.caseId ?? consultation?.caseId));
+    const files = item?.documents ?? attachments;
+    setSavingReply(true); setError("");
+    try {
+      await Promise.all(files.map((file) => archiveDocument(scope, file)));
+      if (version !== sessionVersion.current) return;
+      const ids = [...new Set([...(linkedCase?.documentIds ?? []), ...files.map((file) => file.id)])].slice(0, 50);
+      if (linkedCase) updateEntry({ ...linkedCase, documentIds: ids });
+      const caseId = linkedCase?.id ?? createEntry({ kind: "Fascicolo", title: (previous?.text || prompt || attachments[0]?.name || "Nuovo fascicolo").slice(0, 100),
+        body: (previous?.text || prompt).slice(0, 7500), state: "Da analizzare", documentIds: ids, stakeholders: item?.consultation?.roles });
+      if (item && caseId) createEntry(responseEntry(item, previous, caseId, files.map((file) => file.id)));
+      await refreshLibrary();
+      if (caseId) { setCaseSelection(caseId); navigate("cases"); }
+    } catch { setError("Non è stato possibile salvare gli allegati nel fascicolo."); }
+    finally { setSavingReply(false); }
+  }
+  function addFromLibrary(file: Attachment) {
+    if (attachments.some((item) => item.id === file.id)) return;
+    if (attachments.length >= documentLimits.files || attachments.reduce((total, item) => total + (item.media?.data.length ?? 0), file.media?.data.length ?? 0) > documentLimits.mediaBase64) {
+      setError("Hai raggiunto il limite per gli allegati di una richiesta."); return;
+    }
+    changeAttachments([...attachments, file]);
+  }
+
+  const assistant = <section className={"welcome" + (consultation ? " consultation-composer" : "")}>
+    {!consultation && <div className="hero"><span className="hero-icon"><Sparkles size={26} strokeWidth={1.6}/></span><h1>Cosa devi fare oggi?</h1><p>Un assistente per contabilità, fiscalità e amministrazione.</p></div>}
     <div className="composer-wrap">
       {signedIn && messages.length > 0 && <div className="conversation" aria-live="polite">
         {messages.map((item, index) => <article key={index} className={"message " + item.role}>
           <div className="message-label">{item.role === "user" ? "Tu" : "Contabilità AI"}</div>
           {item.role === "user" ? <p className="plain">{item.text}</p> : <>
-            <div className="rich"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ a: ({ children }) => <span>{children}</span>, img: () => null }}>{item.text}</ReactMarkdown></div>
+            <div className={item.consultation?.type === "Secondo parere" ? "tool-grid second-opinion" : ""}>
+              {item.consultation?.type === "Secondo parere" && <div className="box stack"><h3>Parere precedente</h3><div className="rich"><SafeMarkdown text={item.consultation.previous ?? ""}/></div></div>}
+              <div className="rich"><SafeMarkdown text={item.text}/></div>
+            </div>
+            {item.perspectives?.map((result) => <details className="reference" key={result.id}><summary>{result.name}</summary><p className="help">Evidenze assegnate · {result.evidence.length ? result.evidence.join(", ") : "Solo testo del caso"}</p><div className="rich"><SafeMarkdown text={result.text}/></div></details>)}
             {!!item.sources?.length && <div className="stack"><strong>Riferimenti di consultazione</strong>{item.sources.map((source) => <a className="source-row" key={source.url} href={source.url} target="_blank" rel="noreferrer"><span><strong>{source.act} · {source.source}</strong><small>{source.period} · Riferimento controllato il {source.checked}</small></span><ChevronRight size={17}/></a>)}</div>}
             <div className="actions"><button className="quiet" onClick={() => void copy(item.text)}><Copy size={15}/> Copia</button>
               <button className="quiet" onClick={() => download("risposta.md", item.text)}><ArrowDownToLine size={15}/> Esporta</button>
-              <button className="quiet" onClick={() => save({ kind: "Risposta", title: messages[index - 1]?.text.slice(0, 95) || "Risposta AI", body: item.text })}>Archivia</button>
+              <button className="quiet" onClick={() => save(responseEntry(item, messages[index - 1], item.consultation?.caseId))}>{item.consultation ? "Salva consulenza" : "Archivia"}</button>
+              <button className="quiet" disabled={savingReply} onClick={() => void saveToCase(item, messages[index - 1])}>{item.consultation?.caseId ? "Salva nel fascicolo" : "Crea fascicolo da risposta"}</button>
+              {item.consultation && (["Secondo parere", "Passaggio di consegne"] as const).map((type) =>
+                <button className="quiet" key={type} onClick={() => usePrevious({ ...responseEntry(item, messages[index - 1], item.consultation!.caseId), id: "", scope, date: "" }, type, item.documents)}>{type}</button>)}
               <button className="quiet" onClick={() => {setDocumentText(item.text); navigate("documents");}}>Apri come bozza</button>
               {item.mode === "Definizione profilo" && <button className="quiet" onClick={() => draftProfile(item.text)}>Apri profilo proposto</button>}
               {item.mode === "Configurazione strumento" && <button className="quiet" onClick={() => draftTool(item.text)}>Rivedi strumento proposto</button>}
+              {item.mode === "Configurazione specialista" && <button className="quiet" onClick={() => draftSpecialist(item.text)}>Rivedi specialista proposto</button>}
               {item.mode === "Procedura operativa" && <button className="quiet" onClick={() => draftProcedure(item.text)}>Apri come checklist</button>}
             </div></>}
         </article>)}
-        <button className="quiet" onClick={clearConversation}><Plus size={16}/> Nuova conversazione</button>
+        <button className="quiet" onClick={() => {const current = consultation; clearConversation(); if (current) consultDraft({ ...current, shared: undefined });}}><Plus size={16}/> Nuova conversazione</button>
       </div>}
-      <form className="composer" onSubmit={(event) => void submit(event)}>
+      <form className="composer" onSubmit={(event) => void submit(event)}
+        onDragOver={(event) => {if (event.dataTransfer.types.includes("Files")) event.preventDefault();}}
+        onDrop={(event) => {if (event.dataTransfer.files.length) {event.preventDefault(); void addFiles(Array.from(event.dataTransfer.files));}}}
+        onPaste={(event) => {if (event.clipboardData.files.length) {event.preventDefault(); void addFiles(Array.from(event.clipboardData.files));}}}>
         <textarea ref={composer} value={prompt} onChange={(event) => {setPrompt(event.target.value); setConsent(false);}} maxLength={7500} aria-label="Scrivi una domanda" placeholder="Scrivi una domanda o descrivi un’attività…" rows={3}/>
-        {attachment && <div className="attachment">
-          <div className="actions"><FileText size={17}/><strong>{attachment.name}</strong><button className="icon-btn" type="button" aria-label="Rimuovi allegato" onClick={() => {setAttachment(null);setConsent(false);}}><X size={16}/></button></div>
-          {attachment.excerpt !== undefined ? <><Field label="Anteprima modificabile del testo"><textarea rows={5} value={attachment.excerpt} onChange={(event) => {setAttachment({ ...attachment, excerpt: event.target.value });setConsent(false);}} maxLength={15000}/></Field><button className="quiet" type="button" onClick={() => { setAttachment({ ...attachment, excerpt: anonymize(attachment.excerpt!) }); setConsent(false); }}>Maschera identificativi comuni</button><p className="help">Rimuovi anche nomi, indirizzi e altri dati riservati prima dell’invio.</p></> : <p className="help">Verrà inviato l’intero file. Carica una copia già oscurata se contiene informazioni riservate.</p>}
+        <AttachmentList files={attachments} change={changeAttachments} disabled={working || loadingFile}/>
+        {libraryPicker && <div className="attachment stack"><strong>Documenti del profilo attivo</strong>
+          {library.length ? library.map((file) => <button className="quiet" type="button" key={file.id} disabled={attachments.some((item) => item.id === file.id) || working} onClick={() => addFromLibrary(file)}>{file.name}</button>) : <p className="help">Carica documenti in un fascicolo per ritrovarli qui.</p>}
         </div>}
-        {signedIn && (prompt.trim() || attachment) && <label className="consent"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)}/><span>Acconsento a inviare il testo, il contesto, la cronologia recente e gli allegati presenti a Google Gemini. <a href="https://ai.google.dev/gemini-api/terms" rel="noreferrer" target="_blank">Condizioni del servizio</a>.</span></label>}
+        {signedIn && attachments.length > 0 && <button className="quiet" type="button" disabled={savingReply || working} onClick={() => void saveToCase()}>Salva allegati in un fascicolo</button>}
+        {loadingFile && <p className="help" role="status">Lettura locale degli allegati…</p>}
+        {signedIn && attachments.length > 0 && <DocumentConsent checked={documentsApproved} onChange={setDocumentsApproved}/>}
+        {signedIn && (prompt.trim() || attachments.length > 0) && <label className="consent"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)}/><span>Acconsento a inviare a Google Gemini il testo, il contesto, la cronologia pertinente e gli allegati autorizzati{consultation?.previous ? ", compresa la consulenza precedente" : ""}. <a href="https://ai.google.dev/gemini-api/terms" rel="noreferrer" target="_blank">Condizioni del servizio</a>.</span></label>}
         <div className="composer-toolbar">
           <div className="composer-utilities"><button type="button" className="icon-btn" aria-label="Allega documento" onClick={() => fileInput.current?.click()} disabled={loadingFile}><Paperclip size={19}/></button>
             <button type="button" className="icon-btn" aria-label="Usa fotocamera" onClick={() => capture.current?.click()} disabled={loadingFile}><Camera size={19}/></button>
-            <button type="button" className="icon-btn mic" aria-label="Detta una domanda" onClick={voice}><Mic size={19}/></button><span className="tool-divider"/>
+            <button type="button" className="icon-btn mic" aria-label="Detta una domanda" onClick={voice}><Mic size={19}/></button>
+            {signedIn && <button type="button" className="icon-btn" aria-label="Scegli dall’archivio documenti" aria-expanded={libraryPicker} onClick={() => setLibraryPicker(!libraryPicker)}><FolderOpen size={19}/></button>}<span className="tool-divider"/>
             <span className="mode"><select aria-label="Modalità di risposta" value={mode} onChange={(event) => setMode(event.target.value as Mode)}>{modes.map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={14}/></span>
           </div>
-          <button className="send" type="submit" disabled={working || loadingFile || (signedIn && !online)} aria-label={working ? "Elaborazione in corso" : "Invia richiesta"}>{working ? <span className="spinner"/> : <ArrowUp size={21}/>}</button>
+          {working ? <button className="secondary" type="button" onClick={() => {request.current?.abort(); setError("Richiesta annullata.");}}>Annulla richiesta</button> : <button className="send" type="submit" disabled={loadingFile || (signedIn && !online)} aria-label="Invia richiesta"><ArrowUp size={21}/></button>}
         </div>
       </form>
       {status?.hostedDisabled && <p className="notice">Per usare Gemini con la tua chiave, <a href="http://127.0.0.1:3211" target="_blank" rel="noreferrer">apri l’app locale</a> sul computer dove l’hai avviata.</p>}
       <Alert>{error}</Alert>
-      <div className="suggestions" aria-label="Esempi di richieste">{examples.map((example) => <button className="chip" key={example} onClick={() => ask(example)}><Sparkles size={13}/>{example}</button>)}</div>
+      {!consultation && <div className="suggestions" aria-label="Esempi di richieste">{examples.map((example) => <button className="chip" key={example} onClick={() => ask(example)}><Sparkles size={13}/>{example}</button>)}</div>}
     </div>
   </section>;
 
@@ -453,7 +638,14 @@ export default function Workspace() {
     <div className="box stack"><h2>Accesso e dati locali</h2><p className="help">Profili e archivi sono memorizzati nel browser di questo dispositivo. Usa un profilo browser personale.</p>
       {signedIn ? <div className="actions"><button className="secondary" onClick={() => download("backup-contabilita-ai.json", JSON.stringify({ version: 1, profiles, entries }, null, 2), "application/json")}>Esporta dati</button>
         <button className="secondary" onClick={() => backupInput.current?.click()}>Importa backup</button>
-        <button className="secondary" onClick={() => { if (window.confirm("Eliminare profili e archivio da questo browser?")) { clearConversation(); setProfiles([]); setEntries([]); setSelected(""); setDocumentText(""); setProfileDraft(null); setToast("Dati locali eliminati."); } }}>Cancella dati locali</button>
+        <button className="secondary" onClick={async () => {
+          if (!window.confirm("Eliminare profili, consulenze e documenti archiviati in questo browser?")) return;
+          try {
+            await clearDocuments();
+            clearConversation(); setProfiles([]); setEntries([]); setLibrary([]); setSelected(""); setDocumentText(""); setProfileDraft(null);
+            setCustomSpecialists([]); setStakeholderFavorites([]); setToast("Dati locali eliminati.");
+          } catch { setToast("Non è stato possibile cancellare l’archivio documenti."); }
+        }}>Cancella dati locali</button>
         <button className="secondary" onClick={() => void signOut()}><LogOut size={15}/> Esci</button></div> : <button className="primary" onClick={() => {setTarget("settings");setShowLogin(true);}}>Accedi</button>}
     </div>
   </Section>;
@@ -483,13 +675,25 @@ export default function Workspace() {
     case "sectors": content = sectorPanel; break;
     case "calculators": content = <Calculators key={simulator} initial={simulator} save={save}/>; break;
     case "review": content = <Review ask={(value) => ask(value, "Controlla e verifica")}/>; break;
+    case "stakeholders": content = signedIn && <Stakeholders key={scope + ":" + (consultation?.caseId ?? "") + ":" + (specialistProposal?.id ?? "")} all={profilesForConsultation} selected={consultation}
+      configure={consultDraft} composer={assistant} favorites={stakeholderFavorites}
+      toggleFavorite={(id) => setStakeholderFavorites((old) => old.includes(id) ? old.filter((item) => item !== id) : [...old, id])}
+      customs={customSpecialists} changeCustoms={(items) => {setCustomSpecialists(items); setSpecialistProposal(null);}} history={scoped.filter((entry) => entry.kind === "Consulenza")}
+      proposal={specialistProposal} propose={() => ask("Configura uno specialista per questa esigenza: ", "Configurazione specialista")}
+      cases={caseEntries} attachments={attachments} useCase={useCase} resume={resumeConsultation} update={updateEntry} remove={removeEntry}
+      reuse={usePrevious} launch={launch} openSources={() => navigate("sources")} openReview={() => navigate("review")} simulation={startSimulation}/>; break;
+    case "cases": content = signedIn && <Cases key={scope} scope={scope} records={scoped} selected={caseSelection} choose={setCaseSelection} documents={library}
+      create={createEntry} update={updateEntry} remove={removeEntry} refresh={refreshLibrary} consult={startCase} resume={resumeConsultation}/>; break;
     case "dashboard": content = <Dashboard key={scope} save={save} initial={/comun|pubblic|ente locale/i.test(active?.subject ?? "") ? "Ente pubblico" : /famigli|privat/i.test(active?.subject ?? "") ? "Famiglia" : "Impresa"}/>; break;
     case "documents": content = <Documents key={scope} initial={documentText} save={save} attach={() => fileInput.current?.click()} ask={(value) => ask(value, "Bozza di documento")} online={online}/>; break;
     case "procedures": content = <Procedures key={scope} initial={procedureDraft} items={scoped.filter((item) => item.kind === "Procedura")} save={save} update={updateEntry} remove={removeEntry} ask={() => ask("Crea una procedura pratica con checklist per questa attività: ", "Procedura operativa")}/>; break;
     case "calendar": content = <Calendar key={scope} items={scoped.filter((item) => item.kind === "Scadenza")} save={save} remove={removeEntry}/>; break;
     case "learn": content = <Learn ask={(value) => ask(value, "Formazione")}/>; break;
     case "archive": content = <Archive key={scope} items={scoped} save={save} update={updateEntry} remove={removeEntry} open={(item) => {
-      if (item.kind === "Bozza") { setDocumentText(item.body); navigate("documents"); } else launch(item.tool || "IVA");
+      if (item.kind === "Bozza") { setDocumentText(item.body); navigate("documents"); }
+      else if (item.kind === "Fascicolo") { setCaseSelection(item.id); navigate("cases"); }
+      else if (item.kind === "Consulenza") resumeConsultation(item);
+      else launch(item.tool || "IVA");
     }}/>; break;
     case "custom": content = <Custom key={scope} draft={toolDraft} update={updateEntry} items={scoped.filter((item) => item.kind === "Strumento")} save={save} launch={launch} ask={() => ask("Vorrei uno strumento che mi aiuti a ", "Configurazione strumento")}/>; break;
     default: content = home;
@@ -497,8 +701,8 @@ export default function Workspace() {
   const sidebar = <><div className="brand"><span className="brand-icon"><BookOpenCheck size={23} strokeWidth={1.7}/></span><span>CONTABILITÀ <b>AI</b><small>Spazio di lavoro</small></span></div>
   <div className="side-nav">
     <p>Workspace</p>{shortcuts.slice(0, 1).map(nav)}
-    <p>Strumenti</p>{shortcuts.slice(1, 6).map(nav)}
-    <p>Personale</p>{shortcuts.slice(6).map(nav)}
+    <p>Strumenti</p>{shortcuts.slice(1, 7).map(nav)}
+    <p>Personale</p>{shortcuts.slice(7).map(nav)}
   </div><div className="side-bottom">
     <button className={"nav-link " + (panel === "settings" ? "current" : "")} onClick={() => navigate("settings")}><Settings2 size={19}/> Impostazioni</button>
     <div className="side-profile"><span className="avatar">{(active?.name || "SP").slice(0, 2).toUpperCase()}</span><div><strong>{active?.name || "Spazio personale"}</strong><small>{signedIn ? "Sessione attiva" : "Contabilità AI"}</small></div></div>
@@ -535,7 +739,7 @@ export default function Workspace() {
         <footer className="footer"><span>CONTABILITÀ AI</span><button className="quiet" onClick={() => navigate("settings")}>Impostazioni e accesso</button></footer>
       </main>
     </div>
-    <input ref={fileInput} type="file" hidden accept=".pdf,.docx,.xlsx,.csv,.xml,.txt,.jpg,.jpeg,.png" onChange={(event) => void attach(event)}/>
+    <input ref={fileInput} type="file" hidden accept={documentAccept} multiple onChange={attach}/>
     <input ref={capture} type="file" hidden accept="image/jpeg,image/png" capture="environment" onChange={(event) => void attach(event)}/>
     <input ref={backupInput} type="file" hidden accept=".json,application/json" onChange={(event) => void restoreBackup(event)}/>
     <dialog ref={login} onCancel={() => {setShowLogin(false);setLoginError("");}} className="login">

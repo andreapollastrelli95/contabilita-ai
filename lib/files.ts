@@ -1,10 +1,26 @@
-import type { MediaType } from "./contracts";
+import { documentLimits, type MediaType, type RequestDocument } from "./contracts";
+import { mediaSignature } from "./document-safety";
+export { anonymize } from "./document-safety";
 
-export type Attachment = { name: string; excerpt?: string; media?: { type: MediaType; data: string } };
-const max = 1_500_000;
-const textExtensions = /\.(txt|csv|xml)$/i;
+export type Attachment = { id: string; name: string; size: number; excerpt?: string; media?: { type: MediaType; data: string }; format: string; original?: File };
+const textExtensions = /\.(txt|csv|tsv|xml|json)$/i;
+const officeExtensions = /\.(docx|xlsx|xlsm|pptx|odt|ods|odp)$/i;
+export const documentAccept = ".pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.xlsm,.pptx,.odt,.ods,.odp,.txt,.csv,.tsv,.xml,.json";
+
+export function prepareDocuments(files: Attachment[], selected: Map<string, number>) {
+  const documents: RequestDocument[] = [];
+  for (const file of files) {
+    const index = selected.get(file.id);
+    if (index === undefined) continue;
+    const id = "D" + (index + 1);
+    if (file.media) documents.push({ id, kind: "media", ...file.media });
+    else if (file.excerpt?.trim()) documents.push({ id, kind: "text", text: file.excerpt.trim() });
+  }
+  return documents;
+}
 
 function xml(source: string) {
+  if (/<!DOCTYPE|<!ENTITY/i.test(source)) throw new Error("L’XML contiene dichiarazioni esterne o entità non supportate.");
   const doc = new DOMParser().parseFromString(source, "application/xml");
   if (doc.querySelector("parsererror")) throw new Error("Il documento XML interno non è leggibile.");
   return doc;
@@ -13,6 +29,7 @@ function xml(source: string) {
 async function extractOffice(file: File) {
   const { default: JSZip } = await import("jszip");
   const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  if (Object.keys(zip.files).length > 1500) throw new Error("Il documento contiene troppe parti interne.");
   let budget = 1_500_000;
   function unpack(name: string) {
     const entry = zip.file(name);
@@ -38,6 +55,27 @@ async function extractOffice(file: File) {
     return Array.from(xml(source).getElementsByTagNameNS("*", "p"))
       .map((paragraph) => Array.from(paragraph.getElementsByTagNameNS("*", "t")).map((run) => run.textContent).join("")).join("\n");
   }
+  if (/\.(odt|ods|odp)$/i.test(file.name)) {
+    const content = await unpack("content.xml");
+    const mime = await unpack("mimetype");
+    const expected = ({ odt: "text", ods: "spreadsheet", odp: "presentation" })[file.name.split(".").pop()!.toLowerCase()];
+    if (!content || mime.trim() !== "application/vnd.oasis.opendocument." + expected) throw new Error("Formato OpenDocument non riconosciuto.");
+    const doc = xml(content);
+    if (expected === "spreadsheet") return Array.from(doc.getElementsByTagNameNS("*", "table")).slice(0, 10).map((sheet, index) => {
+      const name = sheet.getAttributeNS("urn:oasis:names:tc:opendocument:xmlns:table:1.0", "name") || "Foglio " + (index + 1);
+      return name + "\n" + Array.from(sheet.getElementsByTagNameNS("*", "table-row")).slice(0, 300).map((row, i) => (i + 1) + " · " +
+        Array.from(row.getElementsByTagNameNS("*", "table-cell")).slice(0, 60).map((cell) => cell.textContent?.trim() || "").join("\t")).join("\n");
+    }).join("\n\n");
+    return Array.from(doc.getElementsByTagNameNS("urn:oasis:names:tc:opendocument:xmlns:text:1.0", "p"))
+      .map((paragraph) => paragraph.textContent).join("\n");
+  }
+  if (/\.pptx$/i.test(file.name)) {
+    const slides = Object.keys(zip.files).filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name)).sort((a, b) => a.localeCompare(b, "it", { numeric: true })).slice(0, 30);
+    if (!slides.length) throw new Error("Nessuna diapositiva leggibile.");
+    const content = [];
+    for (const slide of slides) content.push(slide.split("/").pop() + "\n" + Array.from(xml(await unpack(slide)).getElementsByTagNameNS("*", "t")).map((run) => run.textContent).join("\n"));
+    return content.join("\n\n");
+  }
   const names = Object.keys(zip.files).filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name)).slice(0, 10);
   if (!names.length) throw new Error("Nessun foglio leggibile.");
   const shared = await unpack("xl/sharedStrings.xml");
@@ -58,31 +96,29 @@ async function extractOffice(file: File) {
 }
 
 export async function readAttachment(file: File): Promise<Attachment> {
-  if (file.size === 0 || file.size > max) throw new Error("Scegli un file non vuoto di massimo 1,5 MB.");
-  if (textExtensions.test(file.name) || /\.(docx|xlsx)$/i.test(file.name)) {
+  if (file.size === 0 || file.size > documentLimits.fileBytes) throw new Error("Scegli un file non vuoto di massimo 1,5 MB.");
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const attachment = { id: crypto.randomUUID(), name: file.name, size: file.size, format: extension.toUpperCase(), original: file };
+  if (textExtensions.test(file.name) || officeExtensions.test(file.name)) {
     const excerpt = textExtensions.test(file.name) ? await file.text() : await extractOffice(file);
+    if (excerpt.includes("\0") || excerpt.includes("\uFFFD")) throw new Error("Il contenuto non è leggibile come testo UTF-8. Riesporta il file.");
+    if (extension === "xml") xml(excerpt);
+    if (extension === "json") JSON.parse(excerpt);
     if (!excerpt.trim()) throw new Error("Il file non contiene testo leggibile.");
-    if (excerpt.length > 15000) throw new Error("Il testo supera 15.000 caratteri. Salva e carica un estratto.");
-    return { name: file.name, excerpt };
+    if (excerpt.length > documentLimits.excerpt) throw new Error("Il testo supera 15.000 caratteri. Salva e carica un estratto.");
+    return { ...attachment, excerpt };
   }
-  const extension = file.name.split(".").pop()?.toLowerCase();
-  const type = extension === "pdf" ? "application/pdf" : extension === "png" ? "image/png" : ["jpeg", "jpg"].includes(extension ?? "") ? "image/jpeg" : null;
-  if (!type) throw new Error("Formato non supportato.");
+  const type = extension === "pdf" ? "application/pdf" : extension === "png" ? "image/png" : extension === "webp" ? "image/webp" : ["jpeg", "jpg"].includes(extension) ? "image/jpeg" : null;
+  if (!type) throw new Error("Formato non supportato. Salva una copia come PDF, testo o immagine JPEG/PNG.");
+  if (!mediaSignature(type, new Uint8Array(await file.slice(0, 16).arrayBuffer()))) throw new Error("Il contenuto non corrisponde all’estensione del file.");
+  if (type === "application/pdf" && /\/Encrypt\b/.test(await file.text())) throw new Error("Il PDF è protetto. Salva una copia leggibile prima di caricarlo.");
   const data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(",")[1]);
     reader.onerror = () => reject(new Error("Lettura del file non riuscita."));
     reader.readAsDataURL(file);
   });
-  return { name: file.name, media: { type, data } };
-}
-
-export function anonymize(value: string) {
-  return value
-    .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, "[EMAIL]")
-    .replace(/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}\b/gi, "[IBAN]")
-    .replace(/\b[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]\b/gi, "[CODICE FISCALE]")
-    .replace(/\b(?:IT)?\d{11}\b/gi, "[IDENTIFICATIVO]");
+  return { ...attachment, media: { type, data } };
 }
 
 export function download(name: string, value: BlobPart | Blob, mime = "text/plain;charset=utf-8") {

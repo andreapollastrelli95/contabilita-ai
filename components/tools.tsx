@@ -139,7 +139,7 @@ export function Documents({ ask, attach, save, initial, online }: { ask: (title:
     finally { setExporting(false); }
   }
   return <Section title="Documenti" description="Analizza un documento o prepara una bozza modificabile.">
-    <div className="box compact"><h2>Analisi documentale</h2><p>PDF, Word, Excel, CSV, XML, testo, JPEG e PNG · massimo 1,5 MB.</p><button className="secondary" onClick={attach}>Scegli un documento</button></div>
+    <div className="box compact"><h2>Analisi documentale</h2><p>Fino a otto allegati. Massimo 1,5 MB per file e limite totale per invio.</p><button className="secondary" onClick={attach}>Scegli i documenti</button></div>
     <div className="box stack print-draft"><h2>Editor di bozze</h2>
       <div className="actions"><Field label="Tipo di documento"><select value={type} onChange={(event) => setType(event.target.value)}>
         {["Sollecito di pagamento","Lettera commerciale","Verbale","Relazione","Preventivo","Determina","Delibera","Checklist","Procedura aziendale","Tabella contabile"].map((item) => <option key={item}>{item}</option>)}</select></Field>
@@ -290,7 +290,7 @@ export function Archive({ items, save, update, remove, open }: { items: Entry[];
           event.preventDefault(); const data = new FormData(event.currentTarget);
           update({ ...entry, folder: String(data.get("folder")).trim(), tag: String(data.get("tag")).trim() });
         }}><Field label="Cartella"><input name="folder" defaultValue={entry.folder} maxLength={50}/></Field><Field label="Tag"><input name="tag" defaultValue={entry.tag} maxLength={50}/></Field><button className="secondary"><Check size={16}/> Salva cartella e tag</button></form>
-        <div className="actions">{(entry.kind === "Bozza" || entry.kind === "Strumento") && <button className="primary" onClick={() => open(entry)}>Apri</button>}<button className="secondary" onClick={() => download("elemento.txt", entry.title + "\n\n" + entry.body)}>Esporta testo</button><button className="icon-btn" aria-label="Elimina elemento" onClick={() => { remove(entry.id); setSelected(""); }}><Trash2 size={17}/></button></div>
+        <div className="actions">{["Bozza", "Strumento", "Fascicolo", "Consulenza"].includes(entry.kind) && <button className="primary" onClick={() => open(entry)}>Apri</button>}<button className="secondary" onClick={() => download("elemento.txt", entry.title + "\n\n" + entry.body)}>Esporta testo</button><button className="icon-btn" aria-label="Elimina elemento" onClick={() => { if (entry.kind === "Fascicolo" && !window.confirm("Eliminare il fascicolo mantenendo i documenti nell’archivio?")) return; remove(entry.id); setSelected(""); }}><Trash2 size={17}/></button></div>
       </div> : <form className="box stack" onSubmit={(event) => {
         event.preventDefault(); const data = new FormData(event.currentTarget);
         const title = String(data.get("title")).trim(); const body = String(data.get("body")).trim();
