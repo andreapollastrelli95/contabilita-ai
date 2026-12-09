@@ -1,17 +1,27 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 const cookie = "contabilita_session";
 const lifetime = 8 * 60 * 60;
+const verifierPattern = /^scrypt:([a-f0-9]{32}):([a-f0-9]{64})$/;
 
 export function accessConfigured() {
-  return (process.env.APP_ACCESS_KEY?.length ?? 0) >= 24
+  const key = process.env.APP_ACCESS_KEY ?? "";
+  const usableKey = key.startsWith("scrypt:") ? verifierPattern.test(key) : key.length >= 24;
+  return usableKey
     && (process.env.APP_SESSION_SECRET?.length ?? 0) >= 32;
 }
 
 function equal(a: string, b: string) {
   const digest = (s: string) => createHash("sha256").update(s).digest();
   return timingSafeEqual(digest(a), digest(b));
+}
+
+function validAccessKey(candidate: string, configured: string) {
+  const verifier = verifierPattern.exec(configured);
+  if (!verifier) return equal(candidate, configured);
+  const [, salt, hash] = verifier;
+  return timingSafeEqual(scryptSync(candidate, Buffer.from(salt, "hex"), 32), Buffer.from(hash, "hex"));
 }
 
 function sign(value: string) {
@@ -43,7 +53,7 @@ export function privateJson(value: unknown, status = 200) {
 
 export function setSession(request: NextRequest, key: string | null) {
   if (key !== null && !accessConfigured()) return privateJson({ error: "Accesso personale da configurare." }, 503);
-  if (key !== null && !equal(key, process.env.APP_ACCESS_KEY!)) return privateJson({ error: "Codice di accesso non valido." }, 401);
+  if (key !== null && !validAccessKey(key, process.env.APP_ACCESS_KEY!)) return privateJson({ error: "Codice di accesso non valido." }, 401);
   const payload = (Math.floor(Date.now() / 1000) + lifetime) + "." + randomBytes(18).toString("base64url");
   const response = privateJson({ signedIn: key !== null });
   response.cookies.set(cookie, key === null ? "" : payload + "." + sign(payload), {
